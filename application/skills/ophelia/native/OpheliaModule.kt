@@ -15,7 +15,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
@@ -33,7 +32,7 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
-internal class OpheliaModule : SkillModule, SkillPages, TaskPreferenceSource {
+internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreferenceSource {
     override fun purposes(recipient: String) =
         if (recipient == "matsumoto") setOf("reading_layout") else emptySet()
     override fun preference(context: android.content.Context, recipient: String, project: String, purpose: String): String? {
@@ -45,6 +44,14 @@ internal class OpheliaModule : SkillModule, SkillPages, TaskPreferenceSource {
     override val actions = emptySet<String>()
     override fun ownsScroll(route: String) = true
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")
+
+    @Composable override fun Content(host: Main, port: RoomPort, zh: Boolean) {
+        OpheliaChat(host, port, zh) {
+            host.pages.open(if (zh) "我的书页" else "My pages", scroll = false, privateInput = true) {
+                Page(host, id, zh) {}
+            }
+        }
+    }
 
     @Composable override fun Page(host: Main, route: String, zh: Boolean, open: (String) -> Unit) {
         fun t(en: String, cn: String) = if (zh) cn else en
@@ -70,8 +77,8 @@ internal class OpheliaModule : SkillModule, SkillPages, TaskPreferenceSource {
         var deleting by remember { mutableStateOf(false) }
         val page = reading
         val changed = source != page?.situation.orEmpty() || words != page?.observation.orEmpty()
-        fun write(compare: Boolean = false) {
-            comparison = compare || page?.isComparison == true
+        fun write() {
+            comparison = page?.isComparison == true
             source = page?.situation.orEmpty()
             words = page?.observation.orEmpty()
             editing = true
@@ -138,6 +145,11 @@ internal class OpheliaModule : SkillModule, SkillPages, TaskPreferenceSource {
                             if (words.length > 450) Text("${words.length} / 512", fontSize = 14.sp,
                                 color = if (words.length > 512) colors.error else colors.onSurfaceVariant)
                         } else {
+                            if (page == null && !changed) {
+                                TextButton({ comparison = true }, enabled = !busy, contentPadding = PaddingValues(0.dp)) {
+                                    Text(t("Write about reading layouts", "记录阅读排版偏好"), color = violet)
+                                }
+                            }
                             PaperField(t("A work, a scene, a line", "作品、场景或原句"),
                                 t("What stayed with you?", "什么让你印象深刻？"), source, violet, true, !busy) { source = it }
                             Spacer(Modifier.height(22.dp))
@@ -208,27 +220,11 @@ internal class OpheliaModule : SkillModule, SkillPages, TaskPreferenceSource {
                     }
                 }
                 pages.isEmpty() -> {
-                    val art = remember(host) { host.skills.library.installed().firstOrNull { it.id == id }?.icon }
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    Column(Modifier.fillMaxWidth().padding(top = 36.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(
-                            listOf(Color(0xff16121e), Color(0xff312044), Color(0xff21172f))))
-                            .padding(horizontal = 20.dp, vertical = 32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally) {
-                            SkillIcon(art, "Ophelia", Modifier.size(150.dp))
-                            Spacer(Modifier.height(24.dp))
-                            Text(t("What stayed with you?", "什么让你印象深刻？"), color = Color.White,
-                                fontFamily = FontFamily.Serif, fontSize = 30.sp, lineHeight = 37.sp,
-                                textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
-                            Spacer(Modifier.height(10.dp))
-                            Text(t("A line from a book, a scene, a song.", "书里的一句话，一幕电影，一首歌。"),
-                                textAlign = TextAlign.Center, fontSize = 16.sp, lineHeight = 23.sp, color = Color(0xffdfd3ee))
-                        }
-                        Spacer(Modifier.height(22.dp))
                         Button(onClick = { write() }, colors = button, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
                             Text(t("Write the first page", "写下第一页"), fontSize = 16.sp)
                         }
-                        TextButton({ write(compare = true) }) { Text(t("Compare reading layouts", "对照阅读排版"), color = violet) }
                         Text(t("Private on this device", "仅保存在本机"), Modifier.padding(top = 4.dp),
                             color = colors.onSurfaceVariant, fontSize = 14.sp)
                     }
@@ -240,12 +236,6 @@ internal class OpheliaModule : SkillModule, SkillPages, TaskPreferenceSource {
                         Button(onClick = { write() }, colors = button) { Text(t("New page", "新一页")) }
                     }
                     LazyColumn(Modifier.fillMaxWidth().weight(1f), state = index) {
-                        item {
-                            TextButton({ write(compare = true) }, contentPadding = PaddingValues(0.dp)) {
-                                Text(t("Compare reading layouts", "对照阅读排版"), color = violet)
-                            }
-                            HorizontalDivider()
-                        }
                         items(pages, key = { it.id }) { entry ->
                             Column(Modifier.fillMaxWidth().clickable { reading = entry }.padding(vertical = 18.dp)) {
                                 Text(date.format(Date(entry.updatedAt)), color = violet, fontSize = 14.sp)

@@ -5,7 +5,7 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 src=application/skills/ophelia/native/OpheliaBook.kt
 if command -v kotlinc >/dev/null; then
-  kotlinc "$src" bench/OpheliaBookTest.kt -include-runtime -d "$out/book.jar"
+  kotlinc "$src" "${src%/*}/OpheliaThread.kt" bench/OpheliaBookTest.kt -include-runtime -d "$out/book.jar"
   java -jar "$out/book.jar"
 else
   java="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}/bin/java"
@@ -16,6 +16,6 @@ else
     test -n "$item" || { echo "Install kotlinc or cache $jar" >&2; exit 1; }
     cp="$item:${cp}"
   done
-  "$java" -cp "$cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -classpath "$cp" -d "$out" "$src" bench/OpheliaBookTest.kt
+  "$java" -cp "$cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -classpath "$cp" -d "$out" "$src" "${src%/*}/OpheliaThread.kt" bench/OpheliaBookTest.kt
   "$java" -cp "$out:$cp" app.vivy.android.OpheliaBookTestKt
 fi
