@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -36,8 +38,52 @@ internal fun LibraryGlyph(ink: Color) {
 }
 
 @Composable
+private fun OpenBook() {
+    Canvas(Modifier.widthIn(max = 244.dp).fillMaxWidth(.8f).aspectRatio(1.64f)) {
+        val w = size.width
+        val h = size.height
+        val fold = w/2
+        drawOval(Color.Black.copy(.09f), Offset(.02f*w, .72f*h), Size(.96f*w, .22f*h))
+        for (side in listOf(-1,1)) {
+            for (i in 0..7) {
+                val lift = i / 7f
+                val edge = fold + side * w * (.49f - .12f*lift*lift)
+                val mid = fold + side * w * .19f
+                val y = h*(.34f-.30f*lift)
+                val spine = h*(.47f-.09f*lift)
+                val depth = h*(.46f+.07f*lift)
+                val leaf = Path().apply {
+                    moveTo(fold, spine)
+                    quadraticTo(mid, y-.02f*h, edge, y)
+                    lineTo(edge, y+depth)
+                    quadraticTo(mid, y+depth-.02f*h, fold, spine+depth)
+                    close()
+                }
+                if (i == 0) drawPath(leaf, Color(0xff443255))
+                else {
+                    drawPath(leaf, Brush.linearGradient(listOf(Color(0xffbfb0ac),
+                        if (side < 0) Color(0xfffcf3e5) else Color(0xfff3e9dc),Color(0xffe8dece)),
+                        Offset(fold,0f),Offset(edge,0f)))
+                    drawPath(leaf, Color(0xffac9d93).copy(.6f), style = androidx.compose.ui.graphics.drawscope.Stroke(.5.dp.toPx()))
+                }
+            }
+        }
+        val ribbon = Path().apply {
+            moveTo(fold,.35f*h)
+            quadraticTo(.57f*w, .21f*h, .66f*w,.16f*h)
+            lineTo(.66f*w,.78f*h)
+            lineTo(.64f*w,.74f*h)
+            lineTo(.62f*w,.81f*h)
+            lineTo(.62f*w,.21f*h)
+            close()
+        }
+        drawPath(ribbon,Color(0xff684d83))
+    }
+}
+
+@Composable
 internal fun ReadingRoom(host: Main, port: RoomPort, room: String, zh: Boolean,
-                         archive: ((Set<String>) -> Unit) -> Unit) {
+                         options: MutableState<Boolean>, archive: ((Set<String>) -> Unit) -> Unit) {
     fun t(en: String, cn: String) = if (zh) cn else en
     val writer = remember(port, room) { OpheliaWriter(host, port, room) }
     val scope = rememberCoroutineScope()
@@ -74,7 +120,29 @@ internal fun ReadingRoom(host: Main, port: RoomPort, room: String, zh: Boolean,
             TextButton(onClick = { update() }) { Text(t("Refresh", "刷新")) }
         }
         books?.let { list ->
-            VolumeGrid(list, zh, Modifier.weight(1f), open = { volume ->
+            if (list.isEmpty()) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center) {
+                    OpenBook()
+                    Spacer(Modifier.height(24.dp))
+                    Text(t("Before the first chapter", "第一章之前"), fontFamily = FontFamily.Serif,
+                        fontSize = 24.sp, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(10.dp))
+                    Text(if (auto) t("When a theme emerges in our conversations, I’ll write about it here.",
+                        "当我们聊出一个共同的主题，我会在这里写下它。")
+                        else t("I can follow a thread through our conversations and turn it into a book.",
+                            "我可以把我们聊过的同一个话题，慢慢写成一本书。"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 22.sp, textAlign = TextAlign.Center)
+                    if (!auto) {
+                        Spacer(Modifier.height(18.dp))
+                        FilledTonalButton(onClick = { request = false }, enabled = !busy) {
+                            Text(t("Explore recent conversations", "回顾最近的对话"))
+                        }
+                    }
+                    Spacer(Modifier.height(42.dp))
+                }
+            } else VolumeGrid(list, zh, Modifier.weight(1f), open = { volume ->
                 host.pages.open(volume.title, scroll = false, paged = true, privateInput = true) { page ->
                     VolumeReader(volume, zh) { change ->
                         if (change == null) writer.deny(volume) else writer.correct(volume,change)
@@ -82,38 +150,41 @@ internal fun ReadingRoom(host: Main, port: RoomPort, room: String, zh: Boolean,
                         update()
                     }
                 }
-            }) {
-                Column {
-                    if (list.isEmpty()) {
-                        Spacer(Modifier.height(24.dp))
-                        Text(t("Your first book", "你的第一本书"), fontFamily = FontFamily.Serif, fontSize = 28.sp)
-                        Spacer(Modifier.height(12.dp))
-                        Text(t("When a theme emerges in our conversations, I can turn it into a chapter. You can read the lines behind it and change what I got wrong.",
-                            "聊得多了，有些话题会反复出现。我可以把它们写成章节。你可以看原话，也可以纠正我的理解。"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 24.sp)
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    OutlinedButton(onClick = { request = false }, enabled = !busy) {
-                        Text(t("Review recent conversations", "整理最近的对话"))
-                    }
-                    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(t("Add chapters automatically", "自动续写"), Modifier.weight(1f).padding(end = 12.dp))
-                        Switch(auto, { enable -> if (enable) request = true else update { writer.automatic(false) } },
-                            enabled = !busy, modifier = Modifier.semantics { contentDescription = t("Automatic writing", "自动续写") })
-                    }
-                    if (excerpts != false) TextButton(onClick = { archive { excerpts = it.isNotEmpty() } }) {
-                        Text(t("Saved excerpts", "旧摘录"))
-                    }
-                }
-            }
+            })
         }
     }
+    if (options.value) AlertDialog(onDismissRequest = { options.value = false },
+        title = { Text(t("Bookshelf", "书架")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (books != null) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(t("Add chapters automatically", "自动续写"), Modifier.weight(1f).padding(end = 8.dp))
+                        Switch(auto, { enable ->
+                            options.value = false
+                            if (enable) request = true else update { writer.automatic(false) }
+                        }, enabled = !busy, modifier = Modifier.semantics {
+                            contentDescription = t("Automatic writing", "自动续写")
+                        })
+                    }
+                    if (books?.isNotEmpty() == true || auto) TextButton(onClick = {
+                        options.value = false
+                        request = false
+                    }, enabled = !busy) { Text(t("Review recent conversations", "整理最近的对话")) }
+                }
+                if (excerpts != false) TextButton(onClick = {
+                    options.value = false
+                    archive { excerpts = it.isNotEmpty() }
+                }) { Text(t("Saved excerpts", "旧摘录")) }
+            }
+        },
+        confirmButton = { TextButton({ options.value = false }) { Text(t("Done", "完成")) } })
     request?.let { ongoing ->
         AlertDialog(onDismissRequest = { request = null },
             title = { Text(if (ongoing) t("Allow automatic chapters?", "允许自动续写？") else t("Look for a chapter?", "试着写一章？")) },
             text = { Text(t("Ophelia will send up to six recent messages you wrote here and recent book titles to the selected model. This may use your plan. Attachments stay out.",
                 "Ophelia 会把你在这里说过的最近至多六条消息和近期书名发给所选模型，可能消耗额度。不发送附件。") +
-                if (ongoing) t(" This repeats as you chat until you turn it off here.", "你继续聊天时将自动整理，可随时在此关闭。") else "") },
+                if (ongoing) t(" This repeats as you chat until you turn it off in Shelf options.", "你继续聊天时将自动整理，可随时在此关闭。") else "") },
             confirmButton = { TextButton(onClick = {
                 request = null
                 update {
@@ -127,7 +198,7 @@ internal fun ReadingRoom(host: Main, port: RoomPort, room: String, zh: Boolean,
 
 @Composable
 internal fun VolumeGrid(list: List<OpheliaVolume>, zh: Boolean, modifier: Modifier,
-                        open: (OpheliaVolume) -> Unit, footer: @Composable () -> Unit) {
+                        open: (OpheliaVolume) -> Unit) {
     val scale = LocalDensity.current.fontScale.coerceIn(1f, 2f)
     LazyVerticalGrid(columns = GridCells.Adaptive(126.dp * scale), modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(22.dp),
@@ -170,7 +241,6 @@ internal fun VolumeGrid(list: List<OpheliaVolume>, zh: Boolean, modifier: Modifi
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        item(span = { GridItemSpan(maxLineSpan) }) { footer() }
     }
 }
 
@@ -188,6 +258,7 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, save: suspend (Strin
     var type by remember { mutableIntStateOf(18) }
     var dialog by remember { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
+    var selection by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf(book.text) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -220,8 +291,11 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, save: suspend (Strin
                                 withStyle(SpanStyle(fontSize = (type + 7).sp)) {
                                     append(text.substringBefore('\n').drop(3))
                                 }
-                                append("\n\n")
-                                append(text.substringAfter('\n', "").trimStart())
+                                val body = text.substringAfter('\n', "").trimStart()
+                                if (body.isNotEmpty()) {
+                                    append("\n\n")
+                                    append(body)
+                                }
                             } else append(text)
                         }
                         val layout = measurer.measure(article, style = TextStyle(color = ink, fontFamily = FontFamily.Serif,
@@ -231,7 +305,8 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, save: suspend (Strin
                             val top = layout.getLineTop(first)
                             var last = first
                             while (last + 1 < layout.lineCount && layout.getLineBottom(last+1)-top <= height) last++
-                            add(Leaf(index, layout, layout.getLineStart(first), layout.getLineEnd(last),
+                            val end = if (last == layout.lineCount-1) article.length else layout.getLineStart(last+1)
+                            add(Leaf(index, layout, layout.getLineStart(first), end,
                                 top, layout.getLineBottom(last)))
                             first = last + 1
                         }
@@ -240,14 +315,23 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, save: suspend (Strin
             }
             if (pages.isEmpty()) return@BoxWithConstraints
             key(pages) {
-                val pager = rememberPagerState(initialPage = pages.indexOfLast {
-                    it.chapter < chapter || it.chapter == chapter && it.from <= offset
-                }.coerceAtLeast(0)) { pages.size }
-                val leaf = pages[pager.settledPage]
-                LaunchedEffect(leaf) {
-                    chapter = leaf.chapter
-                    offset = leaf.from
-                    folio = "${pager.settledPage + 1} / ${pages.size}"
+                // Preserve the original character across repeated size changes. Re-anchoring
+                // at each reflowed page start would move the reader backwards on every tap.
+                val start = remember(pages) {
+                    pages.indexOfLast { it.chapter < chapter || it.chapter == chapter && it.from <= offset }
+                        .coerceAtLeast(0)
+                }
+                val pager = rememberPagerState(initialPage = start) { pages.size }
+                LaunchedEffect(pager) {
+                    var previous = start
+                    snapshotFlow { pager.settledPage }.collect { index ->
+                        if (index != previous) {
+                            chapter = pages[index].chapter
+                            offset = pages[index].from
+                            previous = index
+                        }
+                        folio = "${index + 1} / ${pages.size}"
+                    }
                 }
                 fun go(page: Int) {
                     if (page in pages.indices) scope.launch { pager.animateScrollToPage(page) }
@@ -255,17 +339,20 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, save: suspend (Strin
                 HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { index ->
                     val page = pages[index]
                     val passage = page.layout.layoutInput.text.text.substring(page.from, page.to)
-                    Box(Modifier.fillMaxSize().padding(horizontal = margin).clipToBounds().pointerInput(index) {
-                        detectTapGestures { go(index + if (it.x < size.width / 2) -1 else 1) }
+                    Box(Modifier.fillMaxSize().padding(horizontal = margin).clipToBounds().pointerInput(index, passage) {
+                        detectTapGestures(onLongPress = { selection = passage }) {
+                            go(index + if (it.x < size.width / 2) -1 else 1)
+                        }
                     }) {
-                        Canvas(Modifier.fillMaxWidth().height(with(density) { (page.bottom-page.top).toDp() })
+                        Canvas(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                            .height(with(density) { (page.bottom-page.top).toDp() })
                             .clipToBounds().semantics { contentDescription = passage }) {
                             drawText(page.layout, topLeft = Offset(0f, -page.top))
                         }
                     }
                 }
                 if (dialog == "contents") AlertDialog(onDismissRequest = { dialog = "" },
-                    title = { Text(t("Contents", "目录")) },
+                    title = { Text(book.title, fontFamily = FontFamily.Serif) },
                     text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                         chapters.forEachIndexed { i, section ->
                             Text("${i+1}   " + section.substringBefore('\n').removePrefix("## ").take(100),
@@ -301,6 +388,11 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, save: suspend (Strin
             }
         }
     }
+    if (selection.isNotEmpty()) AlertDialog(onDismissRequest = { selection = "" },
+        text = {
+            SelectionContainer { Text(selection, Modifier.verticalScroll(rememberScrollState()),
+                fontFamily = FontFamily.Serif, fontSize = type.sp, lineHeight = (type*1.58f).sp) }
+        }, confirmButton = { TextButton({ selection = "" }) { Text(t("Done", "完成")) } })
     if (dialog in listOf("sources","correct","remove")) {
         val correcting = dialog == "correct"
         val removing = dialog == "remove"
