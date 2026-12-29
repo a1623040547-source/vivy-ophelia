@@ -25,6 +25,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.catch
 import org.json.JSONObject
 
 private const val voice = "You are Ophelia. Talk naturally in the user's language, including casual conversation. " +
@@ -59,6 +60,20 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Un
     var refresh by remember(port) { mutableIntStateOf(0) }
     var limit by remember(port) { mutableIntStateOf(12) }
 
+    val roomId = thread?.room
+    val loading = remember { JSONObject() }
+    val unreadable = remember { JSONObject() }
+    var reloadFiles by remember(port) { mutableIntStateOf(0) }
+    val files = if (roomId == null) loading else key(port, roomId, reloadFiles) {
+        remember(port, roomId, reloadFiles) {
+            port.attachmentDraft(roomId).catch { emit(unreadable) }
+        }.collectAsState(initial = loading).value
+    }
+    val ready = files !== loading && files !== unreadable && roomId != null && !port.pickingAttachments(roomId)
+    val shareId = files?.optString("id").orEmpty()
+    val pendingShare = thread?.pendingShare.orEmpty()
+    val attached = pendingShare == shareId
+
     LaunchedEffect(port, refresh, limit, sending) {
         if (sending) return@LaunchedEffect
         error = false
@@ -70,8 +85,14 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Un
                 while (!port.attachedHere()) delay(350)
                 val result = port.agentTurn(state.room, uid)?.exchange(uid)
                 if (uid == state.ids.last() && state.pending.isNotEmpty()) {
-                    if (result != null) state = withContext(Dispatchers.IO) {
-                        state.accept(host.noBackupFilesDir, uid, result.goal)
+                    if (result != null) {
+                        // Core may have accepted the turn before we lost the receipt.
+                        // Only the exact, immutable picker revision can be retired.
+                        check(result.goal == state.pending)
+                        if (state.pendingShare.isNotEmpty()) port.discardShare(state.room, state.pendingShare)
+                        state = withContext(Dispatchers.IO) {
+                            state.accept(host.noBackupFilesDir, uid, result.goal)
+                        }
                     } else {
                         loaded += Exchange(uid, state.pending, "Unsent", "", "")
                         continue
@@ -95,27 +116,33 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Un
 
     fun send(retry: Exchange? = null) {
         val state = thread ?: return
-        if (sending || !port.attachedHere()) return
+        if (sending || !port.attachedHere() || !ready) return
+        val revision = state.revisionFor(shareId, retry?.uid) ?: return
         if (!port.conversation.connected()) {
             port.showConnection {}
             return
         }
-        val goal = retry?.goal ?: draft.trim()
+        val goal = retry?.goal ?: draft.trim().ifEmpty {
+            if (revision.isEmpty()) "" else t("Shared files", "分享的文件")
+        }
         if (goal.isBlank() || goal.length > 1600) return
         admissionFailed = false
         sending = true
         scope.launch {
             try {
                 val next = if (retry == null) withContext(Dispatchers.IO) {
-                    state.begin(host.noBackupFilesDir, goal)
+                    state.begin(host.noBackupFilesDir, goal, revision)
                 } else state
                 val uid = next.ids.last()
                 if (retry == null) {
+                    thread = next
                     draft = ""
                     turns.add(0, Exchange(uid, goal, "Running", "", ""))
                     list.scrollToItem(0)
                 }
-                admissionFailed = port.sendAgent(next.room, uid, goal, voice, retry?.job.orEmpty()) == null
+                val accepted = retry?.status == "Unsent" && port.agentTurn(next.room, uid) != null
+                admissionFailed = !accepted && port.sendAgent(next.room, uid, goal, voice,
+                    retry?.job.orEmpty(), shareId = revision) == null
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { admissionFailed = true }
             finally { refresh++; sending = false }
@@ -124,8 +151,8 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Un
 
     val last = turns.firstOrNull()
     val running = last?.running == true
-    val canSend = thread != null && !sending && !error && !running && last?.status != "Unsent" &&
-        draft.isNotBlank() && draft.length <= 1600
+    val editable = thread?.pending == "" && !sending && !error && last?.status != "Unsent"
+    val canSend = editable && ready && !running && (draft.isNotBlank() || shareId.isNotEmpty()) && draft.length <= 1600
     Column(Modifier.fillMaxSize().imePadding()) {
         if (turns.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -141,6 +168,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Un
         } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true) {
             items(turns, key = { it.uid }) { turn ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                    if (roomId != null && turn.job.isNotEmpty()) port.SentAttachments(roomId, turn.uid, zh)
                     if (turn.goal.isNotBlank()) Text(turn.goal, Modifier.align(Alignment.End)
                         .fillMaxWidth(.86f).wrapContentWidth(Alignment.End)
                         .background(colors.surfaceVariant, RoundedCornerShape(20.dp)).padding(14.dp, 10.dp))
@@ -151,7 +179,8 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Un
                         Text(if (turn.status == "Unsent") t("Message not sent.", "消息尚未发送。")
                             else t("Reply interrupted.", "回复已中断。"), color = colors.onSurfaceVariant)
                         if (turn.uid == last?.uid) Row {
-                            TextButton({ send(turn) }, enabled = !sending && !error) { Text(t("Try again", "重试")) }
+                            TextButton({ send(turn) }, enabled = !sending && !error && ready &&
+                                (turn.status != "Unsent" || attached)) { Text(t("Try again", "重试")) }
                             if (turn.status == "Unsent") TextButton({
                                 val state = thread ?: return@TextButton
                                 sending = true
@@ -177,13 +206,22 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Un
             }
         }
         if (error) TextButton({ refresh++ }) { Text(t("Couldn’t refresh. Try again", "刷新失败，重试")) }
-        else if (admissionFailed && draft.isNotBlank() && last?.status != "Unsent")
+        else if (admissionFailed && (draft.isNotBlank() || shareId.isNotEmpty()) && last?.status != "Unsent")
             Text(t("Couldn’t send. Your draft is still here.", "未能发送，草稿仍在。"), color = colors.error)
+        if (files === unreadable) TextButton({ reloadFiles++ }) {
+            Text(t("Couldn’t load attachments. Retry", "附件加载失败，重试"))
+        } else if (roomId != null && files !== loading && !sending) {
+            if (pendingShare.isNotEmpty() && !attached && last?.status == "Unsent")
+                Text(t("Attachments changed. Edit the message to review them.", "附件已更改，请编辑消息并检查附件。"),
+                    color = colors.error)
+            else port.AttachmentStrip(roomId, files, zh, editable && ready)
+        }
         if (draft.length > 1500) Text("${draft.length} / 1600",
             color = if (draft.length > 1600) colors.error else colors.onSurfaceVariant)
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)
             .background(colors.surfaceVariant, RoundedCornerShape(26.dp)).padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically) {
+            if (roomId != null) port.AttachmentButton(roomId, zh, editable && ready)
             IconButton(onClick = book, modifier = Modifier.semantics {
                 contentDescription = t("My pages", "我的书页")
             }) {
@@ -207,7 +245,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Un
                 draft = text
                 thread?.edit(text) { host.noBackupFilesDir }
             }, Modifier.weight(1f).padding(vertical = 12.dp),
-                enabled = thread?.pending == "" && !sending && last?.status != "Unsent", maxLines = 5, textStyle = TextStyle(color = colors.onSurface, fontSize = 16.sp),
+                enabled = editable, maxLines = 5, textStyle = TextStyle(color = colors.onSurface, fontSize = 16.sp),
                 cursorBrush = SolidColor(accent), decorationBox = { field ->
                     if (draft.isEmpty()) Text(t("Message Ophelia", "和 Ophelia 聊聊"), color = colors.onSurfaceVariant)
                     field()

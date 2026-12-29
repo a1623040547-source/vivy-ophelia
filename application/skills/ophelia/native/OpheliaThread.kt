@@ -8,7 +8,20 @@ import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /** Core owns the actual conversation. Keep only references and a pending admission. */
-internal data class OpheliaThread(val room: String, val ids: List<String>, val pending: String = "") {
+internal data class OpheliaThread(val room: String, val ids: List<String>, val pending: String = "",
+                                  val pendingShare: String = "") {
+    init {
+        if (pendingShare.isNotEmpty())
+            require(pending.isNotBlank() && UUID.fromString(pendingShare).toString() == pendingShare)
+    }
+    /** null means stale. An admitted retry already owns its imports in Core. */
+    fun revisionFor(current: String, retryUid: String?): String? = when {
+        retryUid == null -> current.takeIf { pending.isEmpty() }
+        retryUid != ids.lastOrNull() -> null
+        pending.isEmpty() -> ""
+        else -> pendingShare.takeIf { it == current }
+    }
+
     // A draft belongs to this room at this point in its history. It never enters a
     // request until the user sends it. Keep the disk copy outside Android backup.
     private val anchor get() = room + "/" + ids.lastOrNull().orEmpty()
@@ -54,9 +67,9 @@ internal data class OpheliaThread(val room: String, val ids: List<String>, val p
         Unit
     }
 
-    fun begin(root: File, text: String): OpheliaThread {
+    fun begin(root: File, text: String, shareId: String = ""): OpheliaThread {
         require(pending.isEmpty() && text.isNotBlank() && text.length <= 1600)
-        return replace(root, copy(ids = ids + UUID.randomUUID().toString(), pending = text)).also {
+        return replace(root, copy(ids = ids + UUID.randomUUID().toString(), pending = text, pendingShare = shareId)).also {
             edit(root, "")
             flush(root)
         }
@@ -64,12 +77,12 @@ internal data class OpheliaThread(val room: String, val ids: List<String>, val p
 
     fun accept(root: File, uid: String, goal: String): OpheliaThread {
         require(ids.last() == uid && goal == pending && pending.isNotBlank())
-        return replace(root, copy(pending = ""))
+        return replace(root, copy(pending = "", pendingShare = ""))
     }
 
     fun unsend(root: File, uid: String): OpheliaThread {
         require(ids.last() == uid && pending.isNotBlank())
-        return replace(root, copy(ids = ids.dropLast(1), pending = "")).also {
+        return replace(root, copy(ids = ids.dropLast(1), pending = "", pendingShare = "")).also {
             it.edit(root, pending)
             it.flush(root)
         }
@@ -101,6 +114,7 @@ internal data class OpheliaThread(val room: String, val ids: List<String>, val p
                     out.writeInt(next.ids.size)
                     next.ids.forEach(out::writeUTF)
                     out.writeUTF(next.pending)
+                    if (next.pendingShare.isNotEmpty()) out.writeUTF(next.pendingShare)
                     out.flush()
                     stream.fd.sync()
                 }
@@ -119,8 +133,14 @@ internal data class OpheliaThread(val room: String, val ids: List<String>, val p
                 check(count >= 0 && count <= Files.size(file) / 38)
                 val refs = List(count) { uid() }
                 val pending = input.readUTF()
+                // Legacy records end immediately after the pending message.
+                input.mark(1)
+                val share = if (input.read() == -1) "" else {
+                    input.reset()
+                    uid()
+                }
                 check(pending.length <= 1600 && (pending.isEmpty() || count > 0) && input.read() == -1)
-                OpheliaThread(room, refs, pending)
+                OpheliaThread(room, refs, pending, share)
             }
         }
     }
