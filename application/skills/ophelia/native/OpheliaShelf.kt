@@ -132,7 +132,11 @@ internal class OpheliaShelf(root: File, room: String, project: String) {
         }
             .distinctBy { it.sourceUid }.distinctBy { it.job }.distinctBy { it.quote.trim() }
         if (passages.size < 2) return null
-        val titles = state.books.filter { !it.corrected && it.text.length <= 9000 }.take(8).map { it.title }
+        // Migrated chats can own different books with the same title. Count all matches,
+        // even corrected books, before offering any title as an unambiguous destination.
+        val counts = state.books.groupingBy { it.title }.eachCountTo(sortedMapOf(String.CASE_INSENSITIVE_ORDER))
+        val titles = state.books.filter { counts[it.title] == 1 && !it.corrected && it.text.length <= 9000 }
+            .take(8).map { it.title }
         // Claim before dispatch. A missing response never authorizes a duplicate automatic request.
         save(state.copy(attempted = state.attempted + passages.map { it.sourceUid }))
         Plan(state.generation + 1,passages,titles)
@@ -149,7 +153,9 @@ internal class OpheliaShelf(root: File, room: String, project: String) {
             require(text.isNotBlank() && text.length in 2..280 && text in passage.quote)
             passage.copy(quote = text)
         }
-        val old = state.books.singleOrNull { it.title.equals(title, true) }
+        val matches = state.books.filter { it.title.equals(title, true) }
+        check(matches.size <= 1) { "Ambiguous book title" }
+        val old = matches.singleOrNull()
         check(old == null || (!old.corrected && title in plan.titles))
         val chapter = "## $heading\n\n$body"
         val book = OpheliaVolume(old?.id ?: UUID.randomUUID().toString(), title,
