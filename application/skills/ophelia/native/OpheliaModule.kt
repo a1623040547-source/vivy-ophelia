@@ -1,0 +1,289 @@
+package app.vivy.android
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.*
+import org.json.JSONObject
+import java.io.File
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
+
+internal class OpheliaModule : SkillModule, SkillPages {
+    override val id = "ophelia"
+    override val routes = setOf(id)
+    override val actions = emptySet<String>()
+    override fun ownsScroll(route: String) = true
+    override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")
+
+    @Composable override fun Page(host: Main, route: String, zh: Boolean, open: (String) -> Unit) {
+        fun t(en: String, cn: String) = if (zh) cn else en
+        val port = remember(host) { host.pages.top }
+        val scope = rememberCoroutineScope()
+        val colors = MaterialTheme.colorScheme
+        val violet = if (colors.surface.luminance() > .45f) Color(0xff583583) else Color(0xffd4b9fa)
+        val date = remember(zh) {
+            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, if (zh) Locale.CHINA else Locale.US)
+        }
+        val index = rememberLazyListState()
+        var book by remember { mutableStateOf<OpheliaBook?>(null) }
+        var pages by remember { mutableStateOf(emptyList<OpheliaPage>()) }
+        var reading by remember { mutableStateOf<OpheliaPage?>(null) }
+        var earlier by remember { mutableStateOf(emptyList<OpheliaPage>()) }
+        var editing by remember { mutableStateOf(false) }
+        var source by remember { mutableStateOf("") }
+        var words by remember { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+        var error by remember { mutableStateOf("") }
+        var discard by remember { mutableStateOf(false) }
+        var deleting by remember { mutableStateOf(false) }
+        val page = reading
+        val changed = source != page?.situation.orEmpty() || words != page?.observation.orEmpty()
+        fun write() {
+            source = page?.situation.orEmpty()
+            words = page?.observation.orEmpty()
+            editing = true
+            error = ""
+        }
+        fun leaveEditor() {
+            editing = false
+            source = ""
+            words = ""
+            error = ""
+        }
+        fun perform(failure: String, block: suspend () -> Unit) {
+            if (busy) return
+            busy = true
+            error = ""
+            scope.launch {
+                try { block() }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { error = failure }
+                finally { busy = false }
+            }
+        }
+        fun load() = perform(t("Couldn’t open your pages.", "暂时无法打开书页。")) {
+            val (file, entries) = withContext(Dispatchers.IO) {
+                val b = OpheliaBook.open(File(host.noBackupFilesDir.canonicalFile, "ophelia/book.bin"))
+                b to b.pages()
+            }
+            book = file
+            pages = entries
+        }
+        LaunchedEffect(host) { load() }
+        val back by rememberUpdatedState<() -> Unit>({
+            when {
+                busy -> Unit
+                editing && changed -> discard = true
+                editing -> leaveEditor()
+                else -> { earlier = emptyList(); reading = null; error = "" }
+            }
+        })
+        val intercept = editing || page != null
+        DisposableEffect(port, intercept) {
+            val handler: () -> Unit = { back() }
+            if (intercept && port != null) port.onBack = handler
+            onDispose { if (port != null && port.onBack === handler) port.onBack = null }
+        }
+        val bookNow = book
+        Column(Modifier.fillMaxSize()) {
+            if (error.isNotEmpty()) Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                color = colors.error)
+            if (bookNow == null) {
+                if (!busy && error.isNotEmpty()) TextButton(onClick = { load() }) { Text(t("Try again", "重试")) }
+                return@Column
+            }
+            val button = ButtonDefaults.buttonColors(containerColor = Color(0xff352049), contentColor = Color.White)
+            when {
+                editing -> {
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                        PaperField(t("A work, a scene, a line", "作品、场景或原句"),
+                            t("What stayed with you?", "什么让你印象深刻？"), source, violet, true, !busy) { source = it }
+                        Spacer(Modifier.height(22.dp))
+                        PaperField(t("My thoughts · optional", "我的感受 · 可不写"),
+                            t("What did it bring to mind?", "它让你想起了什么？"), words, violet, false, !busy) { words = it }
+                        Spacer(Modifier.height(20.dp))
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (page == null) t("Private on this device", "仅保存在本机") else t("Earlier versions stay in your book.", "旧版仍可在书中回看。"), Modifier.weight(1f).padding(end = 10.dp),
+                            color = colors.onSurfaceVariant, fontSize = 14.sp)
+                        Button(onClick = {
+                            perform(t("Couldn’t save. Your draft is still here.", "保存失败，草稿仍在。")) {
+                                val saved = withContext(Dispatchers.IO) {
+                                    if (page == null) bookNow.add(source, words) else bookNow.revise(page, source, words)
+                                }
+                                pages = listOf(saved) + pages.filterNot { it.id == saved.id }
+                                reading = saved
+                                earlier = emptyList()
+                                leaveEditor()
+                                scope.launch { index.scrollToItem(0) }
+                            }
+                        }, enabled = !busy && changed && (source.isNotBlank() || words.isNotBlank()) &&
+                            source.length <= 8000 && words.length <= 8000, colors = button) {
+                            Text(if (page == null) t("Save page", "保存") else t("Save revision", "保存修订"))
+                        }
+                    }
+                }
+                page != null -> key(page.id, page.revision) {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        item {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(date.format(Date(page.updatedAt)), Modifier.weight(1f), fontSize = 14.sp,
+                                    color = colors.onSurfaceVariant)
+                                TextButton(onClick = { write() }, enabled = !busy) {
+                                    Text(t("Edit", "修订"), color = violet)
+                                }
+                                IconButton(onClick = { deleting = true }, enabled = !busy,
+                                    modifier = Modifier.semantics { contentDescription = t("Delete page", "删除书页") }) {
+                                    Glyph("delete", colors.onSurfaceVariant, Modifier.size(20.dp))
+                                }
+                            }
+                            Passage(page, violet)
+                            if (page.revision > 1) {
+                                HorizontalDivider()
+                                TextButton(onClick = {
+                                    if (earlier.isNotEmpty()) earlier = emptyList()
+                                    else perform(t("Couldn’t read earlier versions.", "无法读取早期版本。")) {
+                                        earlier = withContext(Dispatchers.IO) { bookNow.history(page).drop(1) }
+                                    }
+                                }, enabled = !busy, contentPadding = PaddingValues(0.dp)) {
+                                    Text(if (earlier.isEmpty()) t("Earlier versions", "查看早期版本")
+                                        else t("Hide earlier versions", "收起早期版本"), color = violet)
+                                }
+                            }
+                        }
+                        items(earlier, key = { it.revision }) { previous ->
+                            Text(date.format(Date(previous.updatedAt)), color = colors.onSurfaceVariant, fontSize = 14.sp)
+                            Passage(previous, violet)
+                        }
+                    }
+                }
+                pages.isEmpty() -> {
+                    val art = remember(host) { host.skills.library.installed().firstOrNull { it.id == id }?.icon }
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(
+                            listOf(Color(0xff16121e), Color(0xff312044), Color(0xff21172f))))
+                            .padding(horizontal = 20.dp, vertical = 32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            SkillIcon(art, "Ophelia", Modifier.size(150.dp))
+                            Spacer(Modifier.height(24.dp))
+                            Text(t("What stayed with you?", "什么让你印象深刻？"), color = Color.White,
+                                fontFamily = FontFamily.Serif, fontSize = 30.sp, lineHeight = 37.sp,
+                                textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
+                            Spacer(Modifier.height(10.dp))
+                            Text(t("A line from a book, a scene, a song.", "书里的一句话，一幕电影，一首歌。"),
+                                textAlign = TextAlign.Center, fontSize = 16.sp, lineHeight = 23.sp, color = Color(0xffdfd3ee))
+                        }
+                        Spacer(Modifier.height(22.dp))
+                        Button(onClick = { write() }, colors = button, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
+                            Text(t("Write the first page", "写下第一页"), fontSize = 16.sp)
+                        }
+                        Text(t("Private on this device", "仅保存在本机"), Modifier.padding(top = 10.dp),
+                            color = colors.onSurfaceVariant, fontSize = 14.sp)
+                    }
+                }
+                else -> {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(t("My pages", "我的书页"), Modifier.weight(1f).semantics { heading() },
+                            fontFamily = FontFamily.Serif, fontSize = 28.sp, lineHeight = 34.sp)
+                        Button(onClick = { write() }, colors = button) { Text(t("New page", "新一页")) }
+                    }
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f), state = index) {
+                        items(pages, key = { it.id }) { entry ->
+                            Column(Modifier.fillMaxWidth().clickable { reading = entry }.padding(vertical = 18.dp)) {
+                                Text(date.format(Date(entry.updatedAt)), color = violet, fontSize = 14.sp)
+                                Spacer(Modifier.height(6.dp))
+                                Text(entry.situation.ifBlank { entry.observation }, fontFamily = FontFamily.Serif,
+                                    fontSize = 23.sp, lineHeight = 30.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                if (entry.situation.isNotBlank() && entry.observation.isNotBlank()) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(entry.observation, color = colors.onSurfaceVariant, fontSize = 16.sp,
+                                        lineHeight = 23.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                }
+            }
+            if (discard) ConfirmAction(t("Discard changes?", "放弃修改？"),
+                t("Your unsaved words will be lost.", "尚未保存的文字将丢失。"),
+                t("Discard", "放弃"), t("Keep writing", "继续写"), { discard = false }) {
+                discard = false
+                leaveEditor()
+            }
+            if (deleting && page != null) ConfirmAction(t("Delete this page?", "删除这一页？"),
+                t("This also deletes all earlier versions.", "这一页的所有早期版本也将被删除。"),
+                t("Delete", "删除"), t("Cancel", "取消"), { deleting = false }) {
+                deleting = false
+                perform(t("Couldn’t delete the page.", "删除失败。")) {
+                    withContext(Dispatchers.IO) { bookNow.withdraw(page) }
+                    pages = pages.filterNot { it.id == page.id }
+                    reading = null
+                    earlier = emptyList()
+                }
+            }
+        }
+    }
+
+    @Composable private fun Passage(entry: OpheliaPage, violet: Color) {
+        SelectionContainer {
+            Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 32.dp)) {
+                if (entry.situation.isNotBlank()) {
+                    Text(entry.situation, fontFamily = FontFamily.Serif, fontSize = 26.sp, lineHeight = 36.sp)
+                    Spacer(Modifier.height(22.dp))
+                }
+                if (entry.observation.isNotBlank()) {
+                    HorizontalDivider(Modifier.width(36.dp).padding(bottom = 15.dp), color = violet)
+                    Text(entry.observation, fontSize = 18.sp, lineHeight = 29.sp)
+                }
+            }
+        }
+    }
+
+    @Composable private fun PaperField(label: String, prompt: String, value: String, violet: Color,
+                                       title: Boolean, enabled: Boolean, change: (String) -> Unit) {
+        val colors = MaterialTheme.colorScheme
+        var focused by remember { mutableStateOf(false) }
+        val style = TextStyle(color = colors.onSurface, fontFamily = if (title) FontFamily.Serif else FontFamily.Default,
+            fontSize = if (title) 24.sp else 18.sp, lineHeight = if (title) 32.sp else 28.sp)
+        Text(label, color = if (focused) violet else colors.onSurfaceVariant, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        BasicTextField(value = value, onValueChange = change, enabled = enabled, cursorBrush = SolidColor(violet),
+            textStyle = style, minLines = 2, maxLines = 7, modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it }
+                .semantics { contentDescription = label }.padding(vertical = 12.dp),
+            decorationBox = { input ->
+                Box {
+                    if (value.isEmpty()) Text(prompt, style = style.copy(color = colors.onSurfaceVariant))
+                    input()
+                }
+            })
+        HorizontalDivider(color = if (focused) violet else colors.outline)
+        if (value.length > 8000) Text("${value.length} / 8000", color = colors.error)
+    }
+}

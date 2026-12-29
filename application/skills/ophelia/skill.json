@@ -1,0 +1,17 @@
+{
+  "schema": 2,
+  "hostApi": 1,
+  "runtime": "compiled",
+  "nativeEntry": "OpheliaModule",
+  "id": "ophelia",
+  "placement": "applications",
+  "name": "Ophelia",
+  "version": "1.0.0",
+  "icon": "icon.svg",
+  "description": "Keep a private book of what moves you and revisit how your thoughts change.",
+  "descriptionZh": "收藏打动你的作品和自己的话，回看想法如何变化。",
+  "ui": { "home": "ophelia", "pages": ["ophelia"] },
+  "actions": [],
+  "actionSpecs": {},
+  "agentGuide": "Personal pages are private. No agent access or sharing is enabled."
+}
