@@ -211,6 +211,16 @@ private fun testShelf(root: java.io.File) {
     val one = open().books().single()
     check(one.revision == 1L && one.sources.size == 2 && one.text.startsWith("## Heading"))
     check(open(project="other").books().isEmpty() && open(uid()).books().isEmpty())
+    val old = open(project="chat/earlier")
+    old.automatic(true, emptyList())
+    val plan = checkNotNull(old.plan(history))
+    old.append(plan,"Journey","Station","Prose",plan.passages.take(2).mapIndexed { i, row -> i to row.quote })
+    val stable = open(project="host:vivy")
+    stable.importHostShelves(root, room) { listOf("later", "earlier") }
+    check(stable.books() == old.books() && stable.automatic() && stable.books().size == 1)
+    stable.automatic(false, emptyList())
+    open(project="host:vivy").importHostShelves(root, room) { error("duplicate import") }
+    check(!stable.automatic() && old.automatic())
     val next = checkNotNull(shelf.plan(history.take(6),true))
     chapter(next, "Walking")
     val two = open().books().single()

@@ -99,6 +99,20 @@ internal class OpheliaShelf(root: File, room: String, project: String) {
         } finally { temp.delete() }
     }
 
+    // The preview keyed a host shelf by the visible Vivy conversation.
+    // Rebind only proven host conversations in this same room, retaining the originals.
+    fun importHostShelves(root: File, room: String, threads: () -> List<String>) = synchronized(lock) {
+        if (file.exists() || root.list()?.none { it.endsWith(".volumes") } != false) return@synchronized
+        val previous = threads().distinct().map { OpheliaShelf(root, room, "chat/$it") }
+            .filter { it.file.exists() }.map { it.load() }
+        if (previous.isEmpty()) return@synchronized
+        val books = previous.flatMap { it.books }.sortedByDescending { it.updatedAt }
+        check(books.distinctBy { it.id }.size == books.size)
+        save(Library(previous.maxOf { it.generation } + 1, books,
+            previous.flatMap { it.dismissed }.toSet(), previous.all { it.automatic },
+            previous.flatMap { it.attempted }.toSet()))
+    }
+
     fun books() = synchronized(lock) { load().books }
 
     fun automatic() = synchronized(lock) { load().automatic }

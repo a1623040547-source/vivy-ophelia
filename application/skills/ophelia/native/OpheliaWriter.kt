@@ -7,6 +7,7 @@ import org.json.JSONObject
 /** A bounded editorial pass, independent of chat admission. No tools, shares or workspace writes. */
 internal class OpheliaWriter(private val host: Main, private val port: RoomPort, private val room: String) {
     private val project = port.projectKey
+    private val hostProject = port.hostWorkspace
 
     private suspend fun <T> local(block: (OpheliaShelf, OpheliaThread) -> T): T {
         check(port.current() && port.projectKey == project)
@@ -14,7 +15,12 @@ internal class OpheliaWriter(private val host: Main, private val port: RoomPort,
             val root = host.noBackupFilesDir
             val state = OpheliaThread.open(root)
             check(state.room == room)
-            block(OpheliaShelf(root, room, project), state)
+            val shelf = if (hostProject) {
+                OpheliaShelf(root, room, "host:vivy").also { shelf ->
+                    shelf.importHostShelves(root, room) { port.hostShelfThreads() }
+                }
+            } else OpheliaShelf(root, room, project)
+            block(shelf, state)
         }
         check(port.current() && port.projectKey == project)
         return result

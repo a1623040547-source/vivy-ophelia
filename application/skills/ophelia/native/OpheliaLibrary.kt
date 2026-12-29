@@ -259,7 +259,8 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, save: suspend (Strin
     var dialog by remember { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf("") }
-    var editing by remember { mutableStateOf(book.text) }
+    var editing by remember { mutableStateOf("") }
+    var sectionIndex by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val chapters = remember(book.text) { chapters(book.text) }
@@ -305,6 +306,7 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, save: suspend (Strin
                             val top = layout.getLineTop(first)
                             var last = first
                             while (last + 1 < layout.lineCount && layout.getLineBottom(last+1)-top <= height) last++
+                            if (last == layout.lineCount-2 && last-first >= 3) last--
                             val end = if (last == layout.lineCount-1) article.length else layout.getLineStart(last+1)
                             add(Leaf(index, layout, layout.getLineStart(first), end,
                                 top, layout.getLineBottom(last)))
@@ -381,7 +383,9 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, save: suspend (Strin
                 DropdownMenu(menu, { menu = false }) {
                     fun choose(name: String) { menu = false; failed = false; dialog = name }
                     DropdownMenuItem({ Text(t("View sources", "查看依据")) }, { choose("sources") })
-                    DropdownMenuItem({ Text(t("Correct text", "修订正文")) }, { choose("correct") })
+                    DropdownMenuItem({ Text(t("Correct text", "修订正文")) }, { sectionIndex = chapter.coerceIn(chapters.indices)
+                        editing = chapters[sectionIndex].removePrefix("## ")
+                        choose("correct") })
                     DropdownMenuItem({ Text(t("Remove book", "移除本书"), color = MaterialTheme.colorScheme.error) },
                         { choose("remove") })
                 }
@@ -396,7 +400,10 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, save: suspend (Strin
     if (dialog in listOf("sources","correct","remove")) {
         val correcting = dialog == "correct"
         val removing = dialog == "remove"
-        fun cancel() { if (!busy) { dialog = ""; editing = book.text } }
+        val before = chapters[sectionIndex.coerceIn(chapters.indices)]
+        val revised = if (before.startsWith("## ")) "## $editing" else editing
+        val change = chapters.mapIndexed { i, value -> if (i == sectionIndex) revised else value }.joinToString("\n\n")
+        fun cancel() { if (!busy) { dialog = ""; editing = "" } }
         AlertDialog(onDismissRequest = ::cancel,
             title = { Text(when {
                 removing -> t("Remove this book?", "移除本书？")
@@ -409,7 +416,7 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, save: suspend (Strin
                 when {
                     removing -> Text(t("The conversation stays. These passages won’t be used for another book.",
                         "原对话将保留。这些段落不会再次用于成书。"))
-                    correcting -> OutlinedTextField(editing, { if (it.length <= 12000) editing = it }, enabled = !busy,
+                    correcting -> OutlinedTextField(editing, { if (it.length <= 12000) editing = it }, enabled = !busy, maxLines = 7,
                         supportingText = { Text(t("Your revision won’t be rewritten automatically.", "此后将保留你的修订，不再自动续写此书。")) })
                     else -> Column(Modifier.verticalScroll(rememberScrollState())) {
                         book.sources.forEach { Text(it.quote, Modifier.padding(vertical = 10.dp)) }
@@ -417,8 +424,8 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, save: suspend (Strin
                 }
             } },
             confirmButton = { TextButton(onClick = {
-                if (removing) apply(null) else if (correcting) apply(editing) else cancel()
-            }, enabled = !busy && (!correcting || (editing.isNotBlank() && editing != book.text))) {
+                if (removing) apply(null) else if (correcting) apply(change) else cancel()
+            }, enabled = !busy && (!correcting || (editing.substringBefore('\n').isNotBlank() && change.length <= 12000 && revised != before && editing.lineSequence().none { it.startsWith("## ") }))) {
                 Text(if (removing) t("Remove", "移除") else if (correcting) t("Save", "保存") else t("Done", "完成"))
             } },
             dismissButton = { if (correcting || removing) TextButton(::cancel, enabled = !busy) { Text(t("Cancel","取消")) } })
