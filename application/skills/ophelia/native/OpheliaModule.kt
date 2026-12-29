@@ -46,19 +46,39 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")
 
     @Composable override fun Content(host: Main, port: RoomPort, zh: Boolean) {
-        var available by remember(host) { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
+        var kept by remember(host) { mutableStateOf(emptySet<String>()) }
+        val saving = remember(host) { mutableStateMapOf<String, Boolean>() }
         LaunchedEffect(host) {
-            available = withContext(Dispatchers.IO) { OpheliaBook.hasArchive(host.noBackupFilesDir) }
-        }
-        val archive: (() -> Unit)? = if (!available) null else ({
-            host.pages.open(if (zh) "已保存的书页" else "Saved pages", scroll = false, privateInput = true) { page ->
-                Archive(host, zh) {
-                    available = false
-                    if (page.isShowing) page.dismiss()
-                }
+            val index = withContext(Dispatchers.IO) {
+                try { OpheliaBook.inDirectory(host.noBackupFilesDir).pages().map { it.id }.toSet() }
+                catch (_: Exception) { emptySet() } // The book itself reports failures and offers retry.
             }
-        })
-        OpheliaChat(host, port, zh, archive)
+            kept = kept + index
+        }
+        fun open(id: String?) {
+            host.pages.open(if (zh) "我的书" else "My book", scroll = false, privateInput = true) { page ->
+                Archive(host, zh, id, { kept = it }, { if (page.isShowing) page.dismiss() })
+            }
+        }
+        OpheliaChat(host, port, zh, ::open, kept) { room, uid, question, answer ->
+            if (saving.put(uid, true) == null) scope.launch {
+                try {
+                    if (answer.length > 8000) {
+                        host.message(if (zh) "内容超过单页上限，原文仍在对话里。" else "Too long for one page. Your conversation is unchanged.")
+                        return@launch
+                    }
+                    val page = withContext(Dispatchers.IO) {
+                        OpheliaBook.inDirectory(host.noBackupFilesDir).keep(room, uid, question, answer)
+                    }
+                    kept = kept + page.id
+                    if (port.attachedHere()) host.message(if (zh) "已收入我的书" else "Saved to My book")
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) {
+                    if (port.attachedHere()) host.message(if (zh) "无法保存。原文仍在对话里。" else "Couldn’t save. Your conversation is unchanged.")
+                } finally { saving.remove(uid) }
+            }
+        }
     }
 
     // The trial surface has no room lease. Never expose personal records there.
@@ -66,7 +86,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
         Text(if (zh) "在应用中打开 Ophelia 即可聊天。" else "Open Ophelia in Applications to chat.")
     }
 
-    @Composable private fun Archive(host: Main, zh: Boolean, empty: () -> Unit) {
+    @Composable private fun Archive(host: Main, zh: Boolean, selected: String?, onPages: (Set<String>) -> Unit, close: () -> Unit) {
         fun t(en: String, cn: String) = if (zh) cn else en
         val port = remember(host) { host.pages.top }
         val scope = rememberCoroutineScope()
@@ -119,7 +139,8 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
             }
             book = file
             pages = entries
-            if (entries.isEmpty()) empty()
+            onPages(entries.map { it.id }.toSet())
+            reading = entries.firstOrNull { it.id == selected }
         }
         LaunchedEffect(host) { load() }
         val back by rememberUpdatedState<() -> Unit>({
@@ -141,6 +162,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
             if (error.isNotEmpty()) Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 color = colors.error)
             if (bookNow == null) {
+                if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 if (!busy && error.isNotEmpty()) TextButton(onClick = { load() }) { Text(t("Try again", "重试")) }
                 return@Column
             }
@@ -163,7 +185,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                         Spacer(Modifier.height(20.dp))
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(t("Earlier versions stay available.", "旧版本仍可查看。"), Modifier.weight(1f).padding(end = 10.dp),
+                        Text(t("Only this page changes.", "修改只影响这一页。"), Modifier.weight(1f).padding(end = 10.dp),
                             color = colors.onSurfaceVariant, fontSize = 14.sp)
                         Button(onClick = {
                             perform(t("Couldn’t save. Your draft is still here.", "保存失败，草稿仍在。")) {
@@ -219,6 +241,19 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                         }
                     }
                 }
+                pages.isEmpty() -> Box(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        BookMark(violet, false)
+                        Spacer(Modifier.height(16.dp))
+                        Text(t("Worth keeping", "值得留下的片刻"), fontFamily = FontFamily.Serif, fontSize = 26.sp)
+                        Spacer(Modifier.height(12.dp))
+                        Text(t("A line you love, an idea, a different way of seeing yourself. Tap the bookmark under a reply to keep that exchange here, just for you.",
+                            "喜欢的一句话、一个灵感，或你眼中不一样的自己。轻点回复下的书签，就能把这段对话留给自己。"),
+                            textAlign = TextAlign.Center, color = colors.onSurfaceVariant, lineHeight = 24.sp)
+                        Spacer(Modifier.height(12.dp))
+                        TextButton(onClick = close) { Text(t("Back to chat", "回到对话"), color = violet) }
+                    }
+                }
                 else -> {
                     LazyColumn(Modifier.fillMaxWidth().weight(1f), state = index) {
                         items(pages, key = { it.id }) { entry ->
@@ -245,13 +280,13 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                 leaveEditor()
             }
             if (deleting && page != null) ConfirmAction(t("Delete this page?", "删除这一页？"),
-                t("This also deletes all earlier versions.", "这一页的所有早期版本也将被删除。"),
+                t("Earlier versions will also be deleted. Chat messages stay intact.", "此页的所有版本都将删除，对话原文不受影响。"),
                 t("Delete", "删除"), t("Cancel", "取消"), { deleting = false }) {
                 deleting = false
                 perform(t("Couldn’t delete the page.", "删除失败。")) {
                     withContext(Dispatchers.IO) { bookNow.withdraw(page) }
                     pages = pages.filterNot { it.id == page.id }
-                    if (pages.isEmpty()) empty()
+                    onPages(pages.map { it.id }.toSet())
                     reading = null
                     earlier = emptyList()
                 }

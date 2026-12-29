@@ -2,9 +2,9 @@
 
 Open **Applications → Ophelia** in [Vivy](https://github.com/a1623040547-source/Vivy) and start a conversation. Messages use your configured model connection. Vivy keeps the conversation separate from your regular chats.
 
-If you saved pages in an earlier version, **Saved pages** lets you read, revise or delete them. Ophelia does not attach these pages to chat messages.
+Tap the bookmark under a reply to keep the text of that exchange in **My book**. You can revisit a thought, revise it or delete the page. The original conversation stays intact. Ophelia does not attach saved pages to chat messages.
 
-Pages stay in Vivy’s local app storage. They are excluded from Android backup. Uninstalling Vivy removes them. You can share one reading-layout observation with Matsumoto for Vivy design tasks. Changing it requires a new grant. Revocation stops future reads. It cannot retract requests already sent. Other pages stay private.
+Pages stay in Vivy’s local app storage. They are excluded from Android backup. Uninstalling Vivy removes them. If you kept a reading-layout observation in an earlier version, you can share it with Matsumoto for Vivy design tasks. Changing it requires a new grant. Revocation stops future reads. It cannot retract requests already sent. Other pages stay private.
 
 ## Development
 

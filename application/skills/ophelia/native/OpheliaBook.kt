@@ -15,22 +15,10 @@ internal class OpheliaPage internal constructor(
 internal class OpheliaBook private constructor(private val file: File) {
     companion object {
         fun inDirectory(root: File) = open(File(root.canonicalFile, "ophelia/book.bin"))
-        // An absent book and a valid empty book have no navigation destination.
-        // Keep unreadable archives reachable for a retry. Never load the journal into chat.
-        fun hasArchive(root: File): Boolean = synchronized(lock) {
-            try {
-                val file = File(root.canonicalFile, "ophelia/book.bin")
-                if (Files.isSymbolicLink(file.parentFile.toPath()) || Files.isSymbolicLink(file.toPath())) return true
-                if (Files.notExists(file.toPath())) return false
-                if (!file.isFile || file.length() != 8L) return true
-                DataInputStream(file.inputStream()).use {
-                    val format = it.readInt()
-                    (format != MAGIC && format != MAGIC + 1) || it.readInt() != 0
-                }
-            } catch (_: IOException) { true }
-            catch (_: SecurityException) { true }
+        fun pageId(room: String, message: String): String {
+            require(listOf(room, message).all { UUID.fromString(it).toString() == it })
+            return UUID.nameUUIDFromBytes("ophelia/$room/$message".toByteArray()).toString()
         }
-
         private const val MAGIC = 0x4f504801
         private const val MAX = 16L * 1024 * 1024
         private const val LIMIT = 32000
@@ -109,16 +97,24 @@ internal class OpheliaBook private constructor(private val file: File) {
         rows.asReversed().filter { it.id == page.id }
     }
 
+    // An explicit bookmark keeps only this exchange's text. Another tap or a
+    // late replay must not overwrite a correction or grant access to another app.
+    fun keep(room: String, message: String, question: String, answer: String): OpheliaPage {
+        require(question.isNotBlank() && answer.isNotBlank())
+        return append(null, question, answer, id = pageId(room, message))
+    }
+
     fun add(situation: String, observation: String) = append(null, situation, observation)
     fun addComparison(observation: String) = append(null, "Reading layout", observation, true)
     fun revise(page: OpheliaPage, situation: String, observation: String) = append(page, if (page.isComparison) page.situation else situation, observation, page.isComparison)
 
-    private fun append(old: OpheliaPage?, situation: String, observation: String, comparison: Boolean = false): OpheliaPage = synchronized(lock) {
+    private fun append(old: OpheliaPage?, situation: String, observation: String, comparison: Boolean = false, id: String? = null): OpheliaPage = synchronized(lock) {
         require(situation.length <= 8000 && observation.length <= 8000)
         require(situation.isNotBlank() || observation.isNotBlank())
         val rows = read()
         if (old != null) current(rows, old)
-        val page = OpheliaPage(old?.id ?: UUID.randomUUID().toString(), (old?.revision ?: 0L) + 1,
+        if (id != null) rows.lastOrNull { it.id == id }?.let { return it }
+        val page = OpheliaPage(old?.id ?: id ?: UUID.randomUUID().toString(), (old?.revision ?: 0L) + 1,
             situation, observation, System.currentTimeMillis(), comparison)
         save(rows + page)
         page

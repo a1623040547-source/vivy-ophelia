@@ -153,3 +153,19 @@ internal data class OpheliaThread(val room: String, val ids: List<String>, val p
         }
     }
 }
+
+// Published Core items are immutable. A provisional stream occupies only
+// the next slot and never replaces an earlier message.
+internal data class OpheliaLine(val id: String, val text: String)
+
+internal fun opheliaLines(job: String, earlier: List<OpheliaLine>, parts: List<OpheliaLine>,
+                          finalText: String): List<OpheliaLine> {
+    val lines = linkedMapOf<String, OpheliaLine>()
+    for (item in earlier + parts) {
+        if (item.id.startsWith("$job/comment:") && item.text.isNotBlank())
+            lines.putIfAbsent(item.id, item)
+    }
+    val final = earlier.firstOrNull { it.id == "$job/final" } ?: OpheliaLine("$job/final", finalText)
+    if (final.text.isNotBlank() && final.text != lines.values.lastOrNull()?.text) lines[final.id] = final
+    return lines.values.toList()
+}

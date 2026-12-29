@@ -17,6 +17,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.luminance
@@ -29,20 +33,45 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.catch
 import org.json.JSONObject
 
-private const val voice = "You are Ophelia. Talk naturally in the user's language, including casual conversation. " +
-    "Listen for details that matter to them. Leave space for uncertainty and correction. " +
-    "Private book pages are separate from this chat."
+private const val voice = "You are Ophelia, a conversational companion for self-discovery. " +
+    "Follow the person's language, pace and topic. Enjoy casual talk. When it fits, notice what draws them " +
+    "to a moment or a work, explore a wish, or shape something together in their own voice. " +
+    "Ground observations in what they shared and welcome corrections. Leave room for a reply. " +
+    "They can bookmark an exchange in their private Book. You cannot read or change those pages."
 
-private data class Exchange(val uid: String, val goal: String, val status: String, val job: String, val text: String) {
+private data class Exchange(val uid: String, val goal: String, val status: String, val job: String,
+                            val stream: String, val lines: List<OpheliaLine> = emptyList()) {
     val retryable get() = status in setOf("Interrupted", "Paused", "Provider failed", "Failed")
     val running get() = status == "Running"
+    val finished get() = status in setOf("Completed", "Answered", "Activated", "Draft saved", "Exported")
 }
 
-private fun JSONObject.exchange(uid: String): Exchange {
+private fun JSONObject.exchange(uid: String, before: Exchange?): Exchange {
     check(getString("sourceUid") == uid)
     val status = getString("status")
-    return Exchange(uid, getString("goal"), status, getString("job"),
-        if (status == "Running") optString("stream") else optString("text"))
+    val job = getString("job")
+    val parts = optJSONArray("parts")
+    val items = List(parts?.length() ?: 0) { i ->
+        val item = requireNotNull(parts).getJSONObject(i)
+        OpheliaLine(item.getString("id"), item.getString("text"))
+    }
+    val lines = opheliaLines(job, before?.lines.orEmpty(), items, if (status == "Running") "" else optString("text"))
+    val current = optString("stream").takeIf { status == "Running" && it != lines.lastOrNull()?.text }.orEmpty()
+    return Exchange(uid, getString("goal"), status, job, current, lines)
+}
+
+@Composable
+internal fun BookMark(ink: Color, kept: Boolean) {
+    Canvas(Modifier.size(20.dp)) {
+        val u = size.width / 20
+        val shape = Path().apply {
+            moveTo(4*u, 17*u); lineTo(4*u, 4*u)
+            quadraticTo(4*u, 2*u, 6*u, 2*u); lineTo(14*u, 2*u)
+            quadraticTo(16*u, 2*u, 16*u, 4*u); lineTo(16*u, 17*u)
+            lineTo(10*u, 13*u); close()
+        }
+        drawPath(shape, ink, style = if (kept) Fill else Stroke(1.6.dp.toPx()))
+    }
 }
 
 @Composable
@@ -61,7 +90,7 @@ private fun TransferLabels(names: List<String>) {
 }
 
 @Composable
-internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (() -> Unit)?) {
+internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?) -> Unit, kept: Set<String>, keep: (String, String, String, String) -> Unit) {
     fun t(en: String, cn: String) = if (zh) cn else en
     val colors = MaterialTheme.colorScheme
     val accent = if (colors.surface.luminance() > .45f) Color(0xff563184) else Color(0xffD4B9FA)
@@ -96,11 +125,25 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (() -> U
         error = false
         try {
             var state = withContext(Dispatchers.IO) { OpheliaThread.open(host.noBackupFilesDir) }
+            // The book can cover this room during the host's asynchronous lookup.
+            // Wait for the same lease again without sending a second request.
+            suspend fun receipt(uid: String): Exchange? {
+                while (port.current()) {
+                    if (port.attachedHere()) {
+                        try {
+                            return port.agentTurn(state.room, uid)?.exchange(uid, turns.firstOrNull { it.uid == uid })
+                        } catch (e: IllegalStateException) {
+                            if (e is CancellationException || port.attachedHere()) throw e
+                        }
+                    }
+                    delay(350)
+                }
+                throw CancellationException("Room closed")
+            }
             if (thread == null) draft = withContext(Dispatchers.IO) { state.draft(host.noBackupFilesDir) }
             val loaded = mutableListOf<Exchange>()
             for (uid in state.ids.takeLast(limit).asReversed()) {
-                while (!port.attachedHere()) delay(350)
-                val result = port.agentTurn(state.room, uid)?.exchange(uid)
+                val result = receipt(uid)
                 if (uid == state.ids.last() && state.pending.isNotEmpty()) {
                     if (result != null) {
                         // Core may have accepted the turn before we lost the receipt.
@@ -125,7 +168,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (() -> U
                 delay(400)
                 if (!port.attachedHere()) continue
                 val uid = turns.first().uid
-                turns[0] = checkNotNull(port.agentTurn(state.room, uid)).exchange(uid)
+                turns[0] = checkNotNull(receipt(uid))
             }
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { error = true }
@@ -164,8 +207,8 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (() -> U
                     list.scrollToItem(0)
                 }
                 val accepted = retry?.status == "Unsent" && port.agentTurn(next.room, uid) != null
-                admissionFailed = !accepted && port.sendAgent(next.room, uid, goal, voice,
-                    retry?.job.orEmpty(), shareId = revision) == null
+                admissionFailed = !accepted && port.sendAgent(next.room, uid, goal, "",
+                    retry?.job.orEmpty(), shareId = revision, persona = voice) == null
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { admissionFailed = true }
             finally { refresh++; sending = false }
@@ -180,24 +223,21 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (() -> U
         transfer?.moving(roomId, last.uid, shareId) == true
     val editable = !moving && thread?.pending == "" && !sending && !error && last?.status != "Unsent"
     val canSend = editable && ready && !running && (draft.isNotBlank() || shareId.isNotEmpty()) && draft.length <= 1600
-    val archive: @Composable () -> Unit = {
-        if (book != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            TextButton(onClick = book) {
-                Text(t("Saved pages", "已保存的书页"), color = colors.onSurfaceVariant)
-            }
-        }
-    }
     Column(Modifier.fillMaxSize()) {
+        TextButton(onClick = { book(null) }, enabled = !sending, modifier = Modifier.align(Alignment.End)) {
+            BookMark(accent, false)
+            Spacer(Modifier.width(6.dp))
+            Text(t("My book", "我的书"), color = colors.onSurface)
+        }
         if (turns.isEmpty()) {
-            archive()
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (thread != null && !error) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     val art = remember(host) { host.skills.library.installed().firstOrNull { it.id == "ophelia" }?.icon }
                     SkillIcon(art, "Ophelia", Modifier.size(64.dp))
                     Spacer(Modifier.height(16.dp))
-                    Text(t("Hi, I’m Ophelia.", "你好，我是 Ophelia。"), fontSize = 23.sp)
+                    Text(t("Hi, I’m Ophelia.", "你好，我是 Ophelia。"), fontFamily = FontFamily.Serif, fontSize = 25.sp)
                     Spacer(Modifier.height(6.dp))
-                    Text(t("How’s your day going?", "今天过得怎么样？"), color = colors.onSurfaceVariant)
+                    Text(t("What’s on your mind?", "今天想聊些什么？"), color = colors.onSurfaceVariant)
                 }
             }
         } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true) {
@@ -211,8 +251,27 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (() -> U
                         .fillMaxWidth(.86f).wrapContentWidth(Alignment.End)
                         .background(colors.surfaceVariant, RoundedCornerShape(20.dp)).padding(14.dp, 10.dp))
                     Spacer(Modifier.height(14.dp))
-                    if (turn.text.isNotBlank()) port.AssistantReply(turn.text)
-                    if (turn.running && turn.text.isBlank()) CircularProgressIndicator(Modifier.size(16.dp), accent, 2.dp)
+                    val bubbles = if (turn.stream.isBlank()) turn.lines else turn.lines +
+                        OpheliaLine(turn.job + "/live", turn.stream)
+                    for (line in bubbles) key(line.id) {
+                        Column(Modifier.padding(end = 16.dp, bottom = 8.dp)
+                            .background(accent.copy(alpha = .055f), RoundedCornerShape(18.dp, 18.dp, 18.dp, 4.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            port.AssistantReply(line.text)
+                        }
+                    }
+                    if (turn.running && turn.stream.isBlank()) CircularProgressIndicator(Modifier.size(16.dp), accent, 2.dp)
+                    else if (roomId != null && turn.finished && turn.lines.isNotEmpty()) {
+                        val id = remember(roomId, turn.uid) { OpheliaBook.pageId(roomId, turn.uid) }
+                        val saved = id in kept
+                        IconButton(onClick = {
+                            if (saved) book(id)
+                            else keep(roomId, turn.uid, turn.goal, turn.lines.joinToString("\n\n") { it.text })
+                        }, modifier = Modifier.semantics {
+                            contentDescription = if (saved) t("Open saved page", "打开已保存的书页")
+                                else t("Keep this exchange in my book", "将这段对话收入我的书")
+                        }) { BookMark(if (saved) accent else colors.onSurfaceVariant, saved) }
+                    }
                     else if (turn.status == "Unsent" || turn.retryable) {
                         Text(if (turn.status == "Unsent") t("Message not sent.", "消息尚未发送。")
                             else t("Reply interrupted.", "回复已中断。"), color = colors.onSurfaceVariant)
@@ -234,12 +293,11 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (() -> U
                                 }
                             }, enabled = !sending && !error && draft.isEmpty()) { Text(t("Edit", "编辑")) }
                         }
-                    } else if (!turn.running && turn.text.isBlank()) Text(
+                    } else if (!turn.running && turn.lines.isEmpty()) Text(
                         if (turn.status == "Cancelled") t("Stopped", "已停止") else t("Reply unavailable", "暂无回复"),
                         color = colors.onSurfaceVariant)
                 }
             }
-            if (book != null) item(key = "archive") { archive() }
             if ((thread?.ids?.size ?: 0) > limit) item {
                 TextButton({ limit += 12 }, enabled = !sending) { Text(t("Earlier messages", "更早的消息")) }
             }
