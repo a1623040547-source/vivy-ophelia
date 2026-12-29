@@ -15,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.luminance
@@ -62,6 +64,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Un
         error = false
         try {
             var state = withContext(Dispatchers.IO) { OpheliaThread.open(host.noBackupFilesDir) }
+            if (thread == null) draft = withContext(Dispatchers.IO) { state.draft(host.noBackupFilesDir) }
             val loaded = mutableListOf<Exchange>()
             for (uid in state.ids.takeLast(limit).asReversed()) {
                 while (!port.attachedHere()) delay(350)
@@ -124,9 +127,6 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Un
     val canSend = thread != null && !sending && !error && !running && last?.status != "Unsent" &&
         draft.isNotBlank() && draft.length <= 1600
     Column(Modifier.fillMaxSize().imePadding()) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = book) { Text(t("My pages", "我的书页"), color = accent) }
-        }
         if (turns.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (thread != null && !error) Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -182,10 +182,32 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Un
         if (draft.length > 1500) Text("${draft.length} / 1600",
             color = if (draft.length > 1600) colors.error else colors.onSurfaceVariant)
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)
-            .background(colors.surfaceVariant, RoundedCornerShape(26.dp)).padding(start = 16.dp, end = 2.dp),
+            .background(colors.surfaceVariant, RoundedCornerShape(26.dp)).padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            BasicTextField(draft, { draft = it }, Modifier.weight(1f).padding(vertical = 12.dp),
-                enabled = !sending && last?.status != "Unsent", maxLines = 5, textStyle = TextStyle(color = colors.onSurface, fontSize = 16.sp),
+            IconButton(onClick = book, modifier = Modifier.semantics {
+                contentDescription = t("My pages", "我的书页")
+            }) {
+                Canvas(Modifier.size(22.dp)) {
+                    val w = size.width
+                    val h = size.height
+                    val pages = Path().apply {
+                        moveTo(w * .5f, h * .24f)
+                        quadraticTo(w * .3f, h * .1f, w * .055f, h * .18f)
+                        lineTo(w * .055f, h * .82f)
+                        quadraticTo(w * .3f, h * .74f, w * .5f, h * .88f)
+                        quadraticTo(w * .7f, h * .74f, w * .945f, h * .82f)
+                        lineTo(w * .945f, h * .18f)
+                        quadraticTo(w * .7f, h * .1f, w * .5f, h * .24f)
+                        lineTo(w * .5f, h * .88f)
+                    }
+                    drawPath(pages, accent, style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round))
+                }
+            }
+            BasicTextField(draft, { text ->
+                draft = text
+                thread?.edit(text) { host.noBackupFilesDir }
+            }, Modifier.weight(1f).padding(vertical = 12.dp),
+                enabled = thread?.pending == "" && !sending && last?.status != "Unsent", maxLines = 5, textStyle = TextStyle(color = colors.onSurface, fontSize = 16.sp),
                 cursorBrush = SolidColor(accent), decorationBox = { field ->
                     if (draft.isEmpty()) Text(t("Message Ophelia", "和 Ophelia 聊聊"), color = colors.onSurfaceVariant)
                     field()

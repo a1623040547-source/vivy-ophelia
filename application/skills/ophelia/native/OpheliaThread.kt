@@ -4,12 +4,62 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /** Core owns the actual conversation. Keep only references and a pending admission. */
 internal data class OpheliaThread(val room: String, val ids: List<String>, val pending: String = "") {
+    // A draft belongs to this room at this point in its history. It never enters a
+    // request until the user sends it. Keep the disk copy outside Android backup.
+    private val anchor get() = room + "/" + ids.lastOrNull().orEmpty()
+    fun draft(root: File): String = synchronized(lock) {
+        if (pending.isNotEmpty()) return ""
+        edits.get()?.let { return if (it.anchor == anchor) it.text else "" }
+        val path = draftPath(root)
+        if (Files.notExists(path)) return ""
+        check(!Files.isSymbolicLink(path))
+        Files.newInputStream(path).buffered().let { java.io.DataInputStream(it) }.use { input ->
+            if (input.readUTF() != anchor) return ""
+            val count = input.readInt()
+            check(count >= 0 && count.toLong() * 2 <= Files.size(path))
+            buildString { repeat(count) { append(input.readChar()) } }
+        }
+    }
+
+    fun edit(root: File, text: String) = edit(text) { root }
+
+    fun edit(text: String, root: () -> File) {
+        require(pending.isEmpty())
+        val change = Draft(anchor, text)
+        edits.set(change)
+        writer.schedule({ if (edits.get() === change) flush(root()) }, 250, TimeUnit.MILLISECONDS)
+    }
+
+    fun flush(root: File) = synchronized(lock) {
+        val change = edits.get() ?: return@synchronized
+        val path = draftPath(root)
+        if (change.text.isEmpty()) Files.deleteIfExists(path)
+        else {
+            val temp = File.createTempFile("ophelia-draft", ".tmp", root)
+            try {
+                temp.outputStream().buffered().let { java.io.DataOutputStream(it) }.use { out ->
+                    out.writeUTF(change.anchor)
+                    out.writeInt(change.text.length)
+                    change.text.forEach { out.writeChar(it.code) }
+                }
+                Files.move(temp.toPath(), path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } finally { temp.delete() }
+        }
+        edits.compareAndSet(change, null)
+        Unit
+    }
+
     fun begin(root: File, text: String): OpheliaThread {
         require(pending.isEmpty() && text.isNotBlank() && text.length <= 1600)
-        return replace(root, copy(ids = ids + UUID.randomUUID().toString(), pending = text))
+        return replace(root, copy(ids = ids + UUID.randomUUID().toString(), pending = text)).also {
+            edit(root, "")
+            flush(root)
+        }
     }
 
     fun accept(root: File, uid: String, goal: String): OpheliaThread {
@@ -19,7 +69,10 @@ internal data class OpheliaThread(val room: String, val ids: List<String>, val p
 
     fun unsend(root: File, uid: String): OpheliaThread {
         require(ids.last() == uid && pending.isNotBlank())
-        return replace(root, copy(ids = ids.dropLast(1), pending = ""))
+        return replace(root, copy(ids = ids.dropLast(1), pending = "")).also {
+            it.edit(root, pending)
+            it.flush(root)
+        }
     }
 
     private fun replace(root: File, next: OpheliaThread) = synchronized(lock) {
@@ -29,6 +82,15 @@ internal data class OpheliaThread(val room: String, val ids: List<String>, val p
 
     companion object {
         private val lock = Any()
+        private data class Draft(val anchor: String, val text: String)
+        private val edits = java.util.concurrent.atomic.AtomicReference<Draft?>()
+        private val writer = ScheduledThreadPoolExecutor(1) { job ->
+            Thread(job, "OpheliaDraft").apply { isDaemon = true }
+        }.apply {
+            setKeepAliveTime(5, TimeUnit.SECONDS)
+            allowCoreThreadTimeOut(true)
+        }
+        private fun draftPath(root: File) = File(root, "ophelia-draft.bin").toPath()
         private fun path(root: File) = File(root, "ophelia-thread.bin").toPath()
         private fun save(root: File, next: OpheliaThread): OpheliaThread {
             val temp = File.createTempFile("ophelia", ".tmp", root)

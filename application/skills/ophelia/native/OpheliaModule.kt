@@ -231,8 +231,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                 }
                 else -> {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(t("My pages", "我的书页"), Modifier.weight(1f).semantics { heading() },
-                            fontFamily = FontFamily.Serif, fontSize = 28.sp, lineHeight = 34.sp)
+                        Spacer(Modifier.weight(1f))
                         Button(onClick = { write() }, colors = button) { Text(t("New page", "新一页")) }
                     }
                     LazyColumn(Modifier.fillMaxWidth().weight(1f), state = index) {
