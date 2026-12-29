@@ -100,6 +100,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String,
     var quote by remember(port, roomId) { mutableStateOf<OpheliaQuote?>(null) }
     fun showBook() {
         val room = roomId ?: return
+        if (!port.attachedHere()) return
         val project = port.projectKey
         openingBlocked = true
         book(room) { entry ->
@@ -293,23 +294,33 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String,
     val canSend = editable && ready && occupied < 2 && (draft.isNotBlank() || shareId.isNotEmpty()) && draft.length <= 1600
     Column(Modifier.fillMaxSize()) {
         val art = remember(host) { host.skills.library.installed().firstOrNull { it.id == "ophelia" }?.icon }
+        @Composable fun portrait(modifier: Modifier) {
+            Box(modifier.clickable(enabled=roomId != null, role=Role.Button) { showBook() }
+                .semantics { contentDescription = t("Open Ophelia’s bookshelf", "打开奥菲莉娅的书架") }) {
+                SkillIcon(art,"Ophelia",Modifier.fillMaxSize())
+            }
+        }
         @Composable fun reply(text: String) {
             Row(Modifier.padding(end = 10.dp, bottom = 10.dp)) {
-                SkillIcon(art, "Ophelia", Modifier.padding(top = 4.dp).size(32.dp))
+                portrait(Modifier.padding(top = 4.dp).size(32.dp))
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.background(accent.copy(alpha = .055f), RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp))
                     .padding(horizontal = 14.dp, vertical = 10.dp)) { port.AssistantReply(text) }
             }
         }
-        TextButton(onClick = { showBook() }, enabled = !sending && roomId != null, modifier = Modifier.align(Alignment.End)) {
-            LibraryGlyph(accent)
-            Spacer(Modifier.width(7.dp))
-            Text(t("Bookshelf", "书架"), color = colors.onSurface)
+        port.RoomTitle {
+            Row(Modifier.heightIn(min=48.dp).clickable(enabled=roomId != null, role=Role.Button,
+                onClickLabel=t("Open bookshelf", "打开书架")) { showBook() }
+                .semantics(mergeDescendants = true) { heading() }.padding(horizontal=8.dp),
+                verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                SkillIcon(art, "Ophelia", Modifier.size(32.dp))
+                Text("Ophelia", fontFamily=FontFamily.Serif, fontSize=20.sp, maxLines=1, overflow=TextOverflow.Ellipsis)
+            }
         }
         if (turns.isEmpty() && opening == null) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (thread != null && !error) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    SkillIcon(art, "Ophelia", Modifier.size(64.dp))
+                    portrait(Modifier.size(64.dp))
                     Spacer(Modifier.height(16.dp))
                     Text("Ophelia", fontFamily = FontFamily.Serif, fontSize = 25.sp)
                 }
@@ -330,7 +341,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String,
                     val final = turn.lines.lastOrNull { it.id == slot }
                     if (turn.running || final != null) key(slot) {
                         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp),verticalAlignment = Alignment.Top) {
-                            SkillIcon(art,"Ophelia",Modifier.padding(top = 4.dp).size(32.dp))
+                            portrait(Modifier.padding(top = 4.dp).size(32.dp))
                             Spacer(Modifier.width(8.dp))
                             val waiting = turn.running && turn.stream.isBlank()
                             Box(Modifier.weight(1f,fill=false)
