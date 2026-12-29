@@ -3,6 +3,8 @@ package app.vivy.android
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -22,6 +24,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
@@ -45,6 +48,21 @@ private fun JSONObject.exchange(uid: String): Exchange {
 }
 
 @Composable
+private fun TransferLabels(names: List<String>) {
+    if (names.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (name in names) Box(Modifier.height(56.dp).widthIn(max = 185.dp)
+            .background(colors.surfaceVariant, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp),
+            contentAlignment = Alignment.CenterStart) {
+            Text(name, color = colors.onSurfaceVariant, fontSize = 14.sp,
+                maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+        }
+    }
+}
+
+@Composable
 internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Unit) {
     fun t(en: String, cn: String) = if (zh) cn else en
     val colors = MaterialTheme.colorScheme
@@ -55,6 +73,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Un
     val turns = remember(port) { mutableStateListOf<Exchange>() }
     var draft by remember(port) { mutableStateOf("") }
     var sending by remember(port) { mutableStateOf(false) }
+    var transfer by remember(port) { mutableStateOf<OpheliaTransfer?>(null) }
     var admissionFailed by remember(port) { mutableStateOf(false) }
     var error by remember(port) { mutableStateOf(false) }
     var refresh by remember(port) { mutableIntStateOf(0) }
@@ -130,10 +149,16 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Un
         sending = true
         scope.launch {
             try {
+                val names = if (revision.isEmpty()) emptyList() else {
+                    val rows = checkNotNull(files).getJSONArray("attachments")
+                    List(rows.length()) { rows.getJSONObject(it).getString("name") }
+                }
                 val next = if (retry == null) withContext(Dispatchers.IO) {
                     state.begin(host.noBackupFilesDir, goal, revision)
                 } else state
                 val uid = next.ids.last()
+                if (names.isNotEmpty()) transfer = OpheliaTransfer(next.room, uid, revision, names)
+                if (retry?.status == "Unsent") turns[0] = retry.copy(status = "Running")
                 if (retry == null) {
                     thread = next
                     draft = ""
@@ -151,7 +176,11 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Un
 
     val last = turns.firstOrNull()
     val running = last?.running == true
-    val editable = thread?.pending == "" && !sending && !error && last?.status != "Unsent"
+    // Keep the picker visible until admission has a UID. Then only that message
+    // represents the files, even if the draft flow trails the receipt.
+    val moving = last != null && last.status != "Unsent" &&
+        transfer?.moving(roomId, last.uid, shareId) == true
+    val editable = !moving && thread?.pending == "" && !sending && !error && last?.status != "Unsent"
     val canSend = editable && ready && !running && (draft.isNotBlank() || shareId.isNotEmpty()) && draft.length <= 1600
     Column(Modifier.fillMaxSize().imePadding()) {
         if (turns.isEmpty()) {
@@ -168,7 +197,10 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Un
         } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true) {
             items(turns, key = { it.uid }) { turn ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-                    if (roomId != null && turn.job.isNotEmpty()) port.SentAttachments(roomId, turn.uid, zh)
+                    val labels = transfer?.takeIf { it.matches(roomId, turn.uid) }?.names.orEmpty()
+                    if (roomId != null && turn.job.isNotEmpty()) {
+                        port.SentAttachments(roomId, turn.uid, zh) { TransferLabels(labels) }
+                    } else if (turn.running) TransferLabels(labels)
                     if (turn.goal.isNotBlank()) Text(turn.goal, Modifier.align(Alignment.End)
                         .fillMaxWidth(.86f).wrapContentWidth(Alignment.End)
                         .background(colors.surfaceVariant, RoundedCornerShape(20.dp)).padding(14.dp, 10.dp))
@@ -210,7 +242,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Un
             Text(t("Couldn’t send. Your draft is still here.", "未能发送，草稿仍在。"), color = colors.error)
         if (files === unreadable) TextButton({ reloadFiles++ }) {
             Text(t("Couldn’t load attachments. Retry", "附件加载失败，重试"))
-        } else if (roomId != null && files !== loading && !sending) {
+        } else if (roomId != null && files !== loading && !moving) {
             if (pendingShare.isNotEmpty() && !attached && last?.status == "Unsent")
                 Text(t("Attachments changed. Edit the message to review them.", "附件已更改，请编辑消息并检查附件。"),
                     color = colors.error)

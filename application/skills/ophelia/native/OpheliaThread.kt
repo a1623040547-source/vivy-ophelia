@@ -7,6 +7,14 @@ import java.util.UUID
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
+/** Transient labels only. Core owns file access and the committed cards. */
+internal data class OpheliaTransfer(val room: String, val uid: String, val revision: String,
+                                    val names: List<String>) {
+    fun matches(owner: String?, source: String) = room == owner && uid == source
+    fun moving(owner: String?, source: String, draft: String) =
+        matches(owner, source) && revision == draft && revision.isNotEmpty()
+}
+
 /** Core owns the actual conversation. Keep only references and a pending admission. */
 internal data class OpheliaThread(val room: String, val ids: List<String>, val pending: String = "",
                                   val pendingShare: String = "") {
