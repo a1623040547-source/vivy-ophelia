@@ -182,8 +182,8 @@ internal fun ReadingRoom(host: Main, port: RoomPort, room: String, zh: Boolean,
     request?.let { ongoing ->
         AlertDialog(onDismissRequest = { request = null },
             title = { Text(if (ongoing) t("Allow automatic chapters?", "允许自动续写？") else t("Look for a chapter?", "试着写一章？")) },
-            text = { Text(t("Ophelia will send up to six recent messages you wrote here and recent book titles to the selected model. This may use your plan. Attachments stay out.",
-                "Ophelia 会把你在这里说过的最近至多六条消息和近期书名发给所选模型，可能消耗额度。不发送附件。") +
+            text = { Text(t("Ophelia will send up to six recent messages you wrote here and recent book titles with their first chapter headings to the selected model. This may use your plan. Attachments stay out.",
+                "Ophelia 会把你在这里说过的最近至多六条消息和近期书名、首章标题发给所选模型，可能消耗额度。不发送附件。") +
                 if (ongoing) t(" This repeats as you chat until you turn it off in Shelf options.", "你继续聊天时将自动整理，可随时在此关闭。") else "") },
             confirmButton = { TextButton(onClick = {
                 request = null
@@ -244,7 +244,7 @@ internal fun VolumeGrid(list: List<OpheliaVolume>, zh: Boolean, modifier: Modifi
     }
 }
 
-private fun chapters(text: String) = text.split(Regex("(?m)(?=^## .)")).map { it.trim() }.filter { it.isNotEmpty() }
+
 private data class Leaf(val chapter: Int, val layout: TextLayoutResult, val from: Int, val to: Int,
                         val top: Float, val bottom: Float)
 
@@ -382,7 +382,7 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, save: suspend (Strin
                 }
                 DropdownMenu(menu, { menu = false }) {
                     fun choose(name: String) { menu = false; failed = false; dialog = name }
-                    DropdownMenuItem({ Text(t("View sources", "查看依据")) }, { choose("sources") })
+                    DropdownMenuItem({ Text(t("View sources", "查看依据")) }, { sectionIndex = chapter.coerceIn(chapters.indices); choose("sources") })
                     DropdownMenuItem({ Text(t("Correct text", "修订正文")) }, { sectionIndex = chapter.coerceIn(chapters.indices)
                         editing = chapters[sectionIndex].removePrefix("## ")
                         choose("correct") })
@@ -408,7 +408,7 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, save: suspend (Strin
             title = { Text(when {
                 removing -> t("Remove this book?", "移除本书？")
                 correcting -> t("Correct text", "修订正文")
-                else -> t("Your words", "你的原话")
+                else -> t("Sources for chapter ${sectionIndex + 1}", "第 ${sectionIndex + 1} 章的依据")
             }) },
             text = { Column {
                 if (failed) Text(t("Couldn’t save. Reopen the book to check for changes.", "保存失败，请重新打开查看。"),
@@ -419,7 +419,19 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, save: suspend (Strin
                     correcting -> OutlinedTextField(editing, { if (it.length <= 12000) editing = it }, enabled = !busy, maxLines = 7,
                         supportingText = { Text(t("Your revision won’t be rewritten automatically.", "此后将保留你的修订，不再自动续写此书。")) })
                     else -> Column(Modifier.verticalScroll(rememberScrollState())) {
-                        book.sources.forEach { Text(it.quote, Modifier.padding(vertical = 10.dp)) }
+                        val cited = book.sources.filter { it.chapter == sectionIndex }
+                        cited.forEach { Text(it.quote, Modifier.padding(vertical = 10.dp)) }
+                        val legacy = book.sources.filter { it.chapter < 0 }
+                        if (legacy.isNotEmpty()) {
+                            var show by remember { mutableStateOf(false) }
+                            if (cited.isEmpty()) Text(t("This older chapter has no individual source links.",
+                                "旧章节没有单独标注来源。"))
+                            TextButton({ show = !show }) {
+                                Text(if (show) t("Hide earlier book sources", "收起早期全书资料")
+                                    else t("Earlier sources for the whole book", "查看早期全书资料"))
+                            }
+                            if (show) legacy.forEach { Text(it.quote, Modifier.padding(vertical = 10.dp)) }
+                        }
                     }
                 }
             } },

@@ -6,8 +6,13 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
+import java.security.MessageDigest
+import java.security.DigestInputStream
+import java.security.DigestOutputStream
 
-internal data class OpheliaEvidence(val sourceUid: String, val job: String, val quote: String)
+internal data class OpheliaEvidence(val sourceUid: String, val job: String, val quote: String, val chapter: Int = -1)
+internal fun chapters(text: String) = text.split(Regex("(?m)(?=^## .)")).map { it.trim() }.filter { it.isNotEmpty() }
+
 internal data class OpheliaVolume(
     val id: String, val title: String, val text: String, val revision: Long, val updatedAt: Long,
     val sources: List<OpheliaEvidence>, val corrected: Boolean
@@ -26,18 +31,48 @@ internal class OpheliaShelf(root: File, room: String, project: String) {
         private val active = mutableSetOf<String>()
     }
 
-    data class Plan(val generation: Long, val passages: List<OpheliaEvidence>, val titles: List<String>)
+    data class Plan(val generation: Long, val passages: List<OpheliaEvidence>, val titles: List<String>, val openings: Map<String, String>)
     private data class Library(val generation: Long, val books: List<OpheliaVolume>, val dismissed: Set<String>,
-                               val automatic: Boolean = false, val attempted: Set<String> = emptySet())
+                               val automatic: Boolean = false, val attempted: Set<String> = emptySet(),
+                               val shareHeadings: Boolean = false)
 
     fun acquire() = synchronized(lock) { active.add(scope) }
     fun release() { synchronized(lock) { active.remove(scope) } }
+
+    // Keep the volume file byte-compatible with previous builds. A small, alternating
+    // index contains no prose. A crash or older writer can leave it absent or stale.
+    private fun index(generation: Long) = File(file.parentFile, file.name + ".index" + (generation and 1L))
+
+    private fun indexed(state: Library, digest: MessageDigest): Library {
+        val path = index(state.generation)
+        if (!path.isFile || Files.isSymbolicLink(path.toPath()) || path.length() !in 33L..MAX) return state
+        return try {
+            path.inputStream().buffered().use { raw ->
+                val stream = DigestInputStream(raw, digest)
+                val input = DataInputStream(stream)
+                val enabled = input.readBoolean()
+                val books = state.books.map { book ->
+                    val count = chapters(book.text).size
+                    book.copy(sources = book.sources.map { source ->
+                        val section = input.readInt()
+                        check(section in -1 until count)
+                        source.copy(chapter = section)
+                    })
+                }
+                stream.on(false)
+                val expected = ByteArray(32).also { input.readFully(it) }
+                check(input.read() == -1 && digest.digest().contentEquals(expected))
+                state.copy(books = books, shareHeadings = enabled)
+            }
+        } catch (_: Exception) { state }
+    }
 
     private fun load(): Library {
         check(!Files.isSymbolicLink(file.toPath()))
         if (Files.notExists(file.toPath())) return Library(0, emptyList(), emptySet())
         check(file.isFile && file.length() in 1..MAX)
-        return DataInputStream(file.inputStream().buffered()).use { input ->
+        val digest = MessageDigest.getInstance("SHA-256")
+        return DataInputStream(DigestInputStream(file.inputStream().buffered(), digest)).use { input ->
             check(input.readInt() == MAGIC && input.readUTF() == scope)
             fun count(max: Int) = input.readInt().also { check(it in 0..max) }
             val generation = input.readLong()
@@ -51,12 +86,19 @@ internal class OpheliaShelf(root: File, room: String, project: String) {
                 val revision = input.readLong()
                 val time = input.readLong()
                 val corrected = input.readBoolean()
-                val sources = List(count(1000)) { OpheliaEvidence(input.readUTF(),input.readUTF(),input.readUTF()) }
+                val sections = chapters(text).size
+                val sources = List(count(1000)) {
+                    val source = OpheliaEvidence(input.readUTF(),input.readUTF(),input.readUTF())
+                    // The old file stored no chapter boundaries for its variable-length quote lists.
+                    val index = if (sections == 1 && !corrected) 0 else -1
+                    check(index in -1 until sections)
+                    source.copy(chapter = index)
+                }
                 check(sources.size >= 2 && title.length in 1..100 && text.length in 1..12000 && revision > 0)
                 OpheliaVolume(id,title,text,revision,time,sources,corrected)
             }
             check(input.read() == -1)
-            Library(generation, books, dismissed, automatic, attempted)
+            indexed(Library(generation, books, dismissed, automatic, attempted), digest)
         }
     }
 
@@ -64,8 +106,9 @@ internal class OpheliaShelf(root: File, room: String, project: String) {
         check(state.books.size <= 1000 && state.dismissed.size <= 50000)
         val temp = File.createTempFile("shelf-", ".tmp", file.parentFile)
         try {
+            val digest = MessageDigest.getInstance("SHA-256")
             temp.outputStream().use { stream ->
-                val out = DataOutputStream(stream.buffered())
+                val out = DataOutputStream(DigestOutputStream(stream, digest).buffered())
                 out.writeInt(MAGIC)
                 out.writeUTF(scope)
                 out.writeLong(state.generation + 1)
@@ -95,6 +138,21 @@ internal class OpheliaShelf(root: File, room: String, project: String) {
                 check(temp.length() <= MAX)
                 stream.fd.sync()
             }
+            val meta = File.createTempFile("index-", ".tmp", file.parentFile)
+            try {
+                meta.outputStream().use { target ->
+                    val stream = DigestOutputStream(target.buffered(), digest)
+                    val out = DataOutputStream(stream)
+                    out.writeBoolean(state.shareHeadings)
+                    for (book in state.books) for (source in book.sources) out.writeInt(source.chapter)
+                    stream.on(false)
+                    out.write(digest.digest())
+                    out.flush()
+                    target.fd.sync()
+                }
+                Files.move(meta.toPath(), index(state.generation + 1).toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } finally { meta.delete() }
             Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } finally { temp.delete() }
     }
@@ -110,7 +168,7 @@ internal class OpheliaShelf(root: File, room: String, project: String) {
         check(books.distinctBy { it.id }.size == books.size)
         save(Library(previous.maxOf { it.generation } + 1, books,
             previous.flatMap { it.dismissed }.toSet(), previous.all { it.automatic },
-            previous.flatMap { it.attempted }.toSet()))
+            previous.flatMap { it.attempted }.toSet(), previous.all { it.shareHeadings }))
     }
 
     fun books() = synchronized(lock) { load().books }
@@ -118,7 +176,7 @@ internal class OpheliaShelf(root: File, room: String, project: String) {
     fun automatic() = synchronized(lock) { load().automatic }
     fun automatic(enabled: Boolean, known: List<String>) = synchronized(lock) {
         val state = load()
-        if (enabled != state.automatic) save(state.copy(automatic = enabled,
+        if (enabled != state.automatic) save(state.copy(automatic = enabled, shareHeadings = enabled,
             attempted = if (enabled) known.toSet() else emptySet()))
     }
     fun valid(plan: Plan) = synchronized(lock) { load().generation == plan.generation }
@@ -135,14 +193,18 @@ internal class OpheliaShelf(root: File, room: String, project: String) {
         // Migrated chats can own different books with the same title. Count all matches,
         // even corrected books, before offering any title as an unambiguous destination.
         val counts = state.books.groupingBy { it.title }.eachCountTo(sortedMapOf(String.CASE_INSENSITIVE_ORDER))
-        val titles = state.books.filter { counts[it.title] == 1 && !it.corrected && it.text.length <= 9000 }
-            .take(8).map { it.title }
+        val candidates = state.books.filter { counts[it.title] == 1 && !it.corrected && it.text.length <= 9000 }
+            .take(8)
+        // Older automatic grants covered book titles only. Never expand them on upgrade.
+        val openings = if (automatic && !state.shareHeadings) emptyMap() else candidates.filter { it.text.startsWith("## ") }.associate {
+            it.title to it.text.substringBefore('\n').removePrefix("## ").take(100).trimEnd { c -> c.isHighSurrogate() }
+        }
         // Claim before dispatch. A missing response never authorizes a duplicate automatic request.
         save(state.copy(attempted = state.attempted + passages.map { it.sourceUid }))
-        Plan(state.generation + 1,passages,titles)
+        Plan(state.generation + 1,passages,candidates.map { it.title },openings)
     }
 
-    fun append(plan: Plan, title: String, heading: String, body: String, quotes: List<Pair<Int,String>>) = synchronized(lock) {
+    fun append(plan: Plan, title: String, heading: String, body: String, quotes: List<Pair<Int,String>>, topic: String = "", priorTopic: String = topic) = synchronized(lock) {
         val state = load()
         check(state.generation == plan.generation)
         require(listOf(title,heading).all { it.isNotBlank() && it.length <= 100 && it.none(Char::isISOControl) })
@@ -157,10 +219,23 @@ internal class OpheliaShelf(root: File, room: String, project: String) {
         check(matches.size <= 1) { "Ambiguous book title" }
         val old = matches.singleOrNull()
         check(old == null || (!old.corrected && title in plan.titles))
+        val index = old?.let { chapters(it.text).size } ?: 0
+        if (old != null) {
+            // A title match alone must not attach unrelated material. Check the model's
+            // proposed link against both the original topic and a newly cited passage.
+            // The same subject can be expressed in two languages or without lexical overlap.
+            fun anchor(value: String): String = value.trim().also { phrase ->
+                require(phrase.length in 1..100 && phrase.any { it.isLetterOrDigit() })
+            }
+            val link = anchor(topic)
+            val prior = anchor(priorTopic)
+            require(sources.any { it.quote.contains(link, ignoreCase = true) })
+            require(old.title.contains(prior, true) || plan.openings[old.title]?.contains(prior, true) == true)
+        }
         val chapter = "## $heading\n\n$body"
         val book = OpheliaVolume(old?.id ?: UUID.randomUUID().toString(), title,
             old?.let { it.text + "\n\n" + chapter } ?: chapter, (old?.revision ?: 0L) + 1,
-            System.currentTimeMillis(), old?.sources.orEmpty() + sources, false)
+            System.currentTimeMillis(), old?.sources.orEmpty() + sources.map { it.copy(chapter = index) }, false)
         save(state.copy(books = listOf(book) + state.books.filterNot { it.id == old?.id }))
     }
 
@@ -174,7 +249,9 @@ internal class OpheliaShelf(root: File, room: String, project: String) {
             save(state.copy(books = remaining, dismissed = state.dismissed + old.sources.map { it.sourceUid }))
         } else {
             require(correction.isNotBlank() && correction.length <= 12000)
-            val edited = old.copy(text = correction, revision = old.revision + 1,
+            val retained = if (chapters(correction).size == chapters(old.text).size) old.sources
+                else old.sources.map { it.copy(chapter = -1) }
+            val edited = old.copy(text = correction, sources = retained, revision = old.revision + 1,
                 updatedAt = System.currentTimeMillis(), corrected = true)
             save(state.copy(books = listOf(edited) + remaining))
         }

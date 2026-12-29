@@ -7,6 +7,7 @@ fun main() {
     val dir = Files.createTempDirectory("ophelia-test").toFile()
     try {
         testShelf(dir)
+        testChapterOwnership(dir)
         val fresh = dir.resolve("opening").also { it.mkdirs() }
         val initial = OpheliaThread.open(fresh)
         val intro = OpheliaOpening(java.util.UUID.randomUUID().toString(), "A question?")
@@ -193,9 +194,9 @@ private fun testShelf(root: java.io.File) {
     fun open(id: String = room, project: String = "p") = OpheliaShelf(root, id, project)
     val shelf = open()
     val history = listOf("Morning walks", "Early trains", "Long walks", "Pine trails",
-        "A forest path", "Sky above the trees", "Walking at sea", "The ocean").map { OpheliaEvidence(uid(), uid(), it) }
+        "A forest path for walks", "Sky above the ocean", "Walking at sea", "The ocean").map { OpheliaEvidence(uid(), uid(), it) }
     fun chapter(plan: OpheliaShelf.Plan, title: String) =
-        shelf.append(plan,title,"Heading","Prose",plan.passages.take(2).mapIndexed { index, row -> index to row.quote })
+        shelf.append(plan,title,"Heading","Prose",plan.passages.take(2).mapIndexed { index, row -> index to row.quote }, "walks", "Walking")
     check(shelf.acquire() && !open().acquire())
     shelf.release()
     check(!shelf.automatic() && shelf.plan(history,true) == null)
@@ -223,7 +224,7 @@ private fun testShelf(root: java.io.File) {
     check(!stable.automatic() && old.automatic())
     val later = open(project="chat/later")
     fun write(store: OpheliaShelf, request: OpheliaShelf.Plan, title: String) =
-        store.append(request, title, "Heading", "Prose", request.passages.take(2).mapIndexed { i, row -> i to row.quote })
+        store.append(request, title, "Heading", "Prose", request.passages.take(2).mapIndexed { i, row -> i to row.quote }, "ocean")
     write(later, checkNotNull(later.plan(history.drop(2))), "JOURNEY")
     val merged = open(project="merged")
     merged.importHostShelves(root, room) { listOf("earlier", "later") }
@@ -261,4 +262,66 @@ private fun testShelf(root: java.io.File) {
     check(!open().automatic() && !shelf.valid(inFlight))
     check(runCatching { chapter(inFlight,"Rejected") }.isFailure)
     println("PASS private volumes: opt-in, scope, exact citations, cold retry, chapters, themes, correction, denial, revocation")
+}
+
+private fun testChapterOwnership(root: java.io.File) {
+    val room = java.util.UUID.randomUUID().toString()
+    fun open() = OpheliaShelf(root, room, "fixture")
+    fun rows(vararg text: String) = text.map { OpheliaEvidence("m-$it", "j-$it", it) }
+    fun write(p: OpheliaShelf.Plan, title: String, heading: String, link: String) =
+        open().append(p,title,heading,"Text",p.passages.mapIndexed { i, row -> i to row.quote },link)
+    val scope = java.util.UUID.nameUUIDFromBytes("shelf/$room/fixture".toByteArray()).toString()
+    val old = root.resolve("ophelia-$scope.volumes")
+    val words = listOf("mint leaves", "planting mint", "growing slowly", "choir practice", "singing alto")
+    java.io.DataOutputStream(old.outputStream()).use { out ->
+        out.writeInt(0x4f505601); out.writeUTF(scope); out.writeLong(1); out.writeBoolean(true)
+        out.writeInt(0); out.writeInt(0); out.writeInt(1)
+        out.writeUTF("v"); out.writeUTF("Balcony"); out.writeUTF("## Mint leaves\n\nBody\n\n## Choir\n\nProse")
+        out.writeLong(2); out.writeLong(123); out.writeBoolean(false); out.writeInt(words.size)
+        for (w in words) { out.writeUTF("m-$w"); out.writeUTF("j-$w"); out.writeUTF(w) }
+    }
+    val original = open().books().single()
+    check(original.sources.map { it.quote } == words && original.sources.all { it.chapter == -1 })
+    val choir = rows("New choir", "Alto lessons")
+    val plan = checkNotNull(open().plan(choir, true))
+    check(plan.openings.isEmpty() && open().books().single() == original)
+    for (topic in listOf("", "choir", "mint")) {
+        check(runCatching { write(plan, "Balcony", "Singing", topic) }.isFailure)
+        check(open().books().single() == original)
+    }
+    write(plan, "Songs", "Choir rehearsals", "")
+    val more = rows("Mint shoots", "My pot", "My mint")
+    val renewed = checkNotNull(open().plan(more))
+    check(renewed.openings["Balcony"] == "Mint leaves")
+    write(renewed, "Balcony", "New growth", "mint")
+    val book = open().books().first()
+    check(book.id == "v" && book.sources.take(words.size) == original.sources)
+    check(book.sources.filter { it.chapter == 2 }.map { it.quote } == more.map { it.quote })
+    open().change(book, book.text.replace("New growth","New leaves"))
+    check(open().books().first().sources == book.sources)
+    open().automatic(false, emptyList())
+    open().automatic(true, emptyList())
+    val next = checkNotNull(open().plan(rows("choir trip", "second concert"), true))
+    check(next.openings == mapOf("Songs" to "Choir rehearsals"))
+    write(next, "Songs", "Concert", "choir")
+    val songs = open().books().first()
+    check(songs.sources.filter { it.chapter == 0 }.map { it.quote } == choir.map { it.quote })
+    check(songs.sources.filter { it.chapter == 1 }.map { it.quote } == next.passages.map { it.quote })
+    val translation = checkNotNull(open().plan(rows("女低音排练", "合唱团再聚")))
+    open().append(translation, "Songs", "又一次相聚", "新的文字", listOf(0 to "女低音", 1 to "合唱团"), "合唱团", "Choir")
+    val translated = open().books().first()
+    check(translated.id == songs.id && translated.sources.takeLast(2).all { it.chapter == 2 })
+    // Simulate an older binary updating its own v1 file without the auxiliary index.
+    java.io.RandomAccessFile(old, "rw").use {
+        check(it.readInt() == 0x4f505601 && it.readUTF() == scope)
+        val position = it.filePointer
+        val generation = it.readLong()
+        it.seek(position)
+        it.writeLong(generation + 2)
+    }
+    check(open().books().first().text == translated.text)
+    check(open().books().first().sources.all { it.chapter == -1 })
+    check(checkNotNull(open().plan(rows("三重奏","返场曲"),true)).openings.isEmpty())
+    println("PASS cross-language continuation and stale index after old writer")
+    println("PASS legacy mixed sources preserved, old consent bounded, off-topic refusal, fresh chapters scoped after reopen and edit")
 }
