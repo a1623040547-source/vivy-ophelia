@@ -274,7 +274,7 @@ internal class OpheliaModule : SkillModule, SkillPages {
             fontSize = if (title) 24.sp else 18.sp, lineHeight = if (title) 32.sp else 28.sp)
         Text(label, color = if (focused) violet else colors.onSurfaceVariant, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         BasicTextField(value = value, onValueChange = change, enabled = enabled, cursorBrush = SolidColor(violet),
-            textStyle = style, minLines = 2, maxLines = 7, modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it }
+            textStyle = style, minLines = 2, maxLines = 7, modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
                 .semantics { contentDescription = label }.padding(vertical = 12.dp),
             decorationBox = { input ->
                 Box {
