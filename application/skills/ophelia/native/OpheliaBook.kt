@@ -8,7 +8,7 @@ import java.util.UUID
 /** Author-entered context and words, never a derived trait. */
 internal class OpheliaPage internal constructor(
     val id: String, val revision: Long, val situation: String,
-    val observation: String, val updatedAt: Long
+    val observation: String, val updatedAt: Long, val isComparison: Boolean = false, internal val shared: Boolean = false
 )
 
 /** Private book file under the owner's noBackupFilesDir. All methods do blocking IO. */
@@ -33,13 +33,14 @@ internal class OpheliaBook private constructor(private val file: File) {
         if (Files.notExists(file.toPath())) return emptyList()
         if (!file.isFile || file.length() > MAX) throw IOException("Invalid book")
         return DataInputStream(file.inputStream().buffered()).use { input ->
-            if (input.readInt() != MAGIC) throw IOException("Unknown book format")
+            val format = input.readInt()
+            if (format != MAGIC && format != MAGIC + 1) throw IOException("Unknown book format")
             val count = input.readInt()
             if (count !in 0..LIMIT) throw IOException("Invalid book size")
             val versions = mutableMapOf<String, Long>()
             val rows = List(count) {
                 val page = OpheliaPage(input.readUTF(), input.readLong(), input.readUTF(),
-                    input.readUTF(), input.readLong())
+                    input.readUTF(), input.readLong(), format > MAGIC && input.readBoolean(), format > MAGIC && input.readBoolean())
                 if (page.id.length != 36 || page.revision != (versions[page.id] ?: 0L) + 1 ||
                     page.situation.length > 8000 || page.observation.length > 8000 ||
                     (page.situation.isBlank() && page.observation.isBlank())) throw IOException("Invalid page")
@@ -60,7 +61,7 @@ internal class OpheliaBook private constructor(private val file: File) {
         try {
             temp.outputStream().use { stream ->
                 val out = DataOutputStream(stream.buffered())
-                out.writeInt(MAGIC)
+                out.writeInt(MAGIC + 1)
                 out.writeInt(rows.size)
                 for (page in rows) {
                     out.writeUTF(page.id)
@@ -68,6 +69,8 @@ internal class OpheliaBook private constructor(private val file: File) {
                     out.writeUTF(page.situation)
                     out.writeUTF(page.observation)
                     out.writeLong(page.updatedAt)
+                    out.writeBoolean(page.isComparison)
+                    out.writeBoolean(page.shared)
                 }
                 out.flush()
                 if (temp.length() > MAX) throw IOException("Book full")
@@ -91,15 +94,16 @@ internal class OpheliaBook private constructor(private val file: File) {
     }
 
     fun add(situation: String, observation: String) = append(null, situation, observation)
-    fun revise(page: OpheliaPage, situation: String, observation: String) = append(page, situation, observation)
+    fun addComparison(observation: String) = append(null, "Reading layout", observation, true)
+    fun revise(page: OpheliaPage, situation: String, observation: String) = append(page, if (page.isComparison) page.situation else situation, observation, page.isComparison)
 
-    private fun append(old: OpheliaPage?, situation: String, observation: String): OpheliaPage = synchronized(lock) {
+    private fun append(old: OpheliaPage?, situation: String, observation: String, comparison: Boolean = false): OpheliaPage = synchronized(lock) {
         require(situation.length <= 8000 && observation.length <= 8000)
         require(situation.isNotBlank() || observation.isNotBlank())
         val rows = read()
         if (old != null) current(rows, old)
         val page = OpheliaPage(old?.id ?: UUID.randomUUID().toString(), (old?.revision ?: 0L) + 1,
-            situation, observation, System.currentTimeMillis())
+            situation, observation, System.currentTimeMillis(), comparison)
         save(rows + page)
         page
     }
@@ -110,27 +114,28 @@ internal class OpheliaBook private constructor(private val file: File) {
         save(rows.filterNot { it.id == page.id })
     }
 
-    // Owner-side contract only. Never bind an identity or consent from an agent payload.
-    // A future trusted broker must authenticate recipient & purpose before calling this.
-    internal class Projection internal constructor(
-        private val book: OpheliaBook, private val id: String, private val revision: Long,
-        private val recipient: String, private val purpose: String, private val expiresAt: Long,
-        private var summary: String?
-    ) {
-        fun revoke() = synchronized(lock) { summary = null }
-        fun readFor(caller: String, use: String): String? = synchronized(lock) {
-            if (caller != recipient || use != purpose || summary == null) return@synchronized null
-            if (System.currentTimeMillis() >= expiresAt ||
-                book.read().lastOrNull { it.id == id }?.revision != revision) summary = null
-            summary
+    internal fun consent(page: OpheliaPage, enabled: Boolean) = synchronized(lock) {
+        val rows = read().toMutableList()
+        current(rows, page)
+        val index = rows.indexOfLast { it.id == page.id }
+        val stored = rows[index]
+        require(stored.isComparison && (!enabled || (stored.observation.isNotBlank() && stored.observation.length <= 512)))
+        if (enabled) for ((i, old) in rows.withIndex()) {
+            if (old.shared) rows[i] = OpheliaPage(old.id, old.revision, old.situation, old.observation, old.updatedAt, old.isComparison, false)
         }
+        rows[index] = OpheliaPage(stored.id, stored.revision, stored.situation, stored.observation, stored.updatedAt, true, enabled)
+        save(rows)
     }
+}
 
-    fun approve(page: OpheliaPage, recipient: String, purpose: String, summary: String, expiresAt: Long): Projection =
-        synchronized(lock) {
-            require(recipient.isNotBlank() && purpose.isNotBlank() && summary.isNotBlank() && summary.length <= 512)
-            require(expiresAt > System.currentTimeMillis())
-            current(read(), page)
-            Projection(this, page.id, page.revision, recipient, purpose, expiresAt, summary)
-        }
+// A grant applies to one saved revision. Editing, withdrawing or revoking it prevents future reads.
+internal object OpheliaAccess {
+    fun set(book: OpheliaBook, page: OpheliaPage, enabled: Boolean) = book.consent(page, enabled)
+    fun isShared(book: OpheliaBook, page: OpheliaPage) = book.pages().any {
+        it.id == page.id && it.revision == page.revision && it.isComparison && it.shared
+    }
+    fun latest(book: OpheliaBook, recipient: String, project: String, purpose: String): String? {
+        if (recipient != "matsumoto" || project != "/vivy" || purpose != "reading_layout") return null
+        return book.pages().firstOrNull { it.isComparison && it.shared && it.observation.length in 1..512 }?.observation
+    }
 }

@@ -33,7 +33,13 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
-internal class OpheliaModule : SkillModule, SkillPages {
+internal class OpheliaModule : SkillModule, SkillPages, TaskPreferenceSource {
+    override fun purposes(recipient: String) =
+        if (recipient == "matsumoto") setOf("reading_layout") else emptySet()
+    override fun preference(context: android.content.Context, recipient: String, project: String, purpose: String): String? {
+        if (project != "/vivy" || purpose !in purposes(recipient)) return null
+        return OpheliaAccess.latest(OpheliaBook.inDirectory(context.noBackupFilesDir), recipient, project, purpose)
+    }
     override val id = "ophelia"
     override val routes = setOf(id)
     override val actions = emptySet<String>()
@@ -55,6 +61,7 @@ internal class OpheliaModule : SkillModule, SkillPages {
         var reading by remember { mutableStateOf<OpheliaPage?>(null) }
         var earlier by remember { mutableStateOf(emptyList<OpheliaPage>()) }
         var editing by remember { mutableStateOf(false) }
+        var comparison by remember { mutableStateOf(false) }
         var source by remember { mutableStateOf("") }
         var words by remember { mutableStateOf("") }
         var busy by remember { mutableStateOf(false) }
@@ -63,7 +70,8 @@ internal class OpheliaModule : SkillModule, SkillPages {
         var deleting by remember { mutableStateOf(false) }
         val page = reading
         val changed = source != page?.situation.orEmpty() || words != page?.observation.orEmpty()
-        fun write() {
+        fun write(compare: Boolean = false) {
+            comparison = compare || page?.isComparison == true
             source = page?.situation.orEmpty()
             words = page?.observation.orEmpty()
             editing = true
@@ -71,6 +79,7 @@ internal class OpheliaModule : SkillModule, SkillPages {
         }
         fun leaveEditor() {
             editing = false
+            comparison = false
             source = ""
             words = ""
             error = ""
@@ -121,11 +130,20 @@ internal class OpheliaModule : SkillModule, SkillPages {
             when {
                 editing -> {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        PaperField(t("A work, a scene, a line", "作品、场景或原句"),
-                            t("What stayed with you?", "什么让你印象深刻？"), source, violet, true, !busy) { source = it }
-                        Spacer(Modifier.height(22.dp))
-                        PaperField(t("My thoughts · optional", "我的感受 · 可不写"),
-                            t("What did it bring to mind?", "它让你想起了什么？"), words, violet, false, !busy) { words = it }
+                        if (comparison) {
+                            ReadingSamples(zh, !busy, words) { words = it }
+                            Spacer(Modifier.height(20.dp))
+                            PaperField(t("My reading preference", "我的阅读偏好"),
+                                t("In Vivy, I’d prefer…", "在 Vivy 中，我希望……"), words, violet, false, !busy) { words = it }
+                            if (words.length > 450) Text("${words.length} / 512", fontSize = 14.sp,
+                                color = if (words.length > 512) colors.error else colors.onSurfaceVariant)
+                        } else {
+                            PaperField(t("A work, a scene, a line", "作品、场景或原句"),
+                                t("What stayed with you?", "什么让你印象深刻？"), source, violet, true, !busy) { source = it }
+                            Spacer(Modifier.height(22.dp))
+                            PaperField(t("My thoughts · optional", "我的感受 · 可不写"),
+                                t("What did it bring to mind?", "它让你想起了什么？"), words, violet, false, !busy) { words = it }
+                        }
                         Spacer(Modifier.height(20.dp))
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -134,7 +152,11 @@ internal class OpheliaModule : SkillModule, SkillPages {
                         Button(onClick = {
                             perform(t("Couldn’t save. Your draft is still here.", "保存失败，草稿仍在。")) {
                                 val saved = withContext(Dispatchers.IO) {
-                                    if (page == null) bookNow.add(source, words) else bookNow.revise(page, source, words)
+                                    when {
+                                        page != null -> bookNow.revise(page, source, words)
+                                        comparison -> bookNow.addComparison(words)
+                                        else -> bookNow.add(source, words)
+                                    }
                                 }
                                 pages = listOf(saved) + pages.filterNot { it.id == saved.id }
                                 reading = saved
@@ -143,7 +165,8 @@ internal class OpheliaModule : SkillModule, SkillPages {
                                 scope.launch { index.scrollToItem(0) }
                             }
                         }, enabled = !busy && changed && (source.isNotBlank() || words.isNotBlank()) &&
-                            source.length <= 8000 && words.length <= 8000, colors = button) {
+                            source.length <= 8000 && words.length <= 8000 &&
+                            (!comparison || (words.isNotBlank() && words.length <= 512)), colors = button) {
                             Text(if (page == null) t("Save page", "保存") else t("Save revision", "保存修订"))
                         }
                     }
@@ -162,7 +185,8 @@ internal class OpheliaModule : SkillModule, SkillPages {
                                     Glyph("delete", colors.onSurfaceVariant, Modifier.size(20.dp))
                                 }
                             }
-                            Passage(page, violet)
+                            Passage(page, violet, zh)
+                            if (page.isComparison) ReadingAccess(bookNow, page, zh, violet, !busy)
                             if (page.revision > 1) {
                                 HorizontalDivider()
                                 TextButton(onClick = {
@@ -177,8 +201,9 @@ internal class OpheliaModule : SkillModule, SkillPages {
                             }
                         }
                         items(earlier, key = { it.revision }) { previous ->
-                            Text(date.format(Date(previous.updatedAt)), color = colors.onSurfaceVariant, fontSize = 14.sp)
-                            Passage(previous, violet)
+                            Text(t("Version ${previous.revision}", "第 ${previous.revision} 版") +
+                                " · " + date.format(Date(previous.updatedAt)), color = colors.onSurfaceVariant, fontSize = 14.sp)
+                            Passage(previous, violet, zh)
                         }
                     }
                 }
@@ -203,7 +228,8 @@ internal class OpheliaModule : SkillModule, SkillPages {
                         Button(onClick = { write() }, colors = button, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
                             Text(t("Write the first page", "写下第一页"), fontSize = 16.sp)
                         }
-                        Text(t("Private on this device", "仅保存在本机"), Modifier.padding(top = 10.dp),
+                        TextButton({ write(compare = true) }) { Text(t("Compare reading layouts", "对照阅读排版"), color = violet) }
+                        Text(t("Private on this device", "仅保存在本机"), Modifier.padding(top = 4.dp),
                             color = colors.onSurfaceVariant, fontSize = 14.sp)
                     }
                 }
@@ -214,11 +240,17 @@ internal class OpheliaModule : SkillModule, SkillPages {
                         Button(onClick = { write() }, colors = button) { Text(t("New page", "新一页")) }
                     }
                     LazyColumn(Modifier.fillMaxWidth().weight(1f), state = index) {
+                        item {
+                            TextButton({ write(compare = true) }, contentPadding = PaddingValues(0.dp)) {
+                                Text(t("Compare reading layouts", "对照阅读排版"), color = violet)
+                            }
+                            HorizontalDivider()
+                        }
                         items(pages, key = { it.id }) { entry ->
                             Column(Modifier.fillMaxWidth().clickable { reading = entry }.padding(vertical = 18.dp)) {
                                 Text(date.format(Date(entry.updatedAt)), color = violet, fontSize = 14.sp)
                                 Spacer(Modifier.height(6.dp))
-                                Text(entry.situation.ifBlank { entry.observation }, fontFamily = FontFamily.Serif,
+                                Text(if (entry.isComparison) t("Reading layout", "阅读排版") else entry.situation.ifBlank { entry.observation }, fontFamily = FontFamily.Serif,
                                     fontSize = 23.sp, lineHeight = 30.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                                 if (entry.situation.isNotBlank() && entry.observation.isNotBlank()) {
                                     Spacer(Modifier.height(6.dp))
@@ -251,15 +283,19 @@ internal class OpheliaModule : SkillModule, SkillPages {
         }
     }
 
-    @Composable private fun Passage(entry: OpheliaPage, violet: Color) {
+    @Composable private fun Passage(entry: OpheliaPage, violet: Color, zh: Boolean) {
         SelectionContainer {
             Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 32.dp)) {
-                if (entry.situation.isNotBlank()) {
+                if (entry.isComparison) {
+                    Text(if (zh) "《夜渡》排版对照 · Vivy 阅读" else "The night ferry · Vivy reading layout study",
+                        color = violet, fontSize = 15.sp, lineHeight = 22.sp)
+                    Spacer(Modifier.height(12.dp))
+                } else if (entry.situation.isNotBlank()) {
                     Text(entry.situation, fontFamily = FontFamily.Serif, fontSize = 26.sp, lineHeight = 36.sp)
                     Spacer(Modifier.height(22.dp))
                 }
                 if (entry.observation.isNotBlank()) {
-                    HorizontalDivider(Modifier.width(36.dp).padding(bottom = 15.dp), color = violet)
+                    if (!entry.isComparison) HorizontalDivider(Modifier.width(36.dp).padding(bottom = 15.dp), color = violet)
                     Text(entry.observation, fontSize = 18.sp, lineHeight = 29.sp)
                 }
             }
