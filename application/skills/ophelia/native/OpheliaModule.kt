@@ -46,42 +46,19 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")
 
     @Composable override fun Content(host: Main, port: RoomPort, zh: Boolean) {
-        val scope = rememberCoroutineScope()
-        var kept by remember(host) { mutableStateOf(emptySet<String>()) }
-        val saving = remember(host) { mutableStateMapOf<String, Boolean>() }
-        LaunchedEffect(host) {
-            val index = withContext(Dispatchers.IO) {
-                try { OpheliaBook.index(host.noBackupFilesDir) }
-                catch (_: Exception) { emptySet() } // The book itself reports failures and offers retry.
-            }
-            kept = kept + index
-        }
-        fun open(id: String?, quote: (OpheliaPage) -> Unit) {
-            host.pages.open(if (zh) "我的书" else "My book", scroll = false, privateInput = true) { page ->
-                Archive(host, zh, id, { kept = it }, { entry ->
-                    if (page.isShowing && port.current()) {
-                        quote(entry)
-                        page.dismiss()
+        OpheliaChat(host, port, zh) { room, quote ->
+            host.pages.open(if (zh) "书架" else "Bookshelf", scroll = false, privateInput = true) { page ->
+                ReadingRoom(host, port, room, zh) { changed ->
+                    host.pages.open(if (zh) "旧摘录" else "Saved excerpts", scroll = false, privateInput = true) { archive ->
+                        Archive(host, zh, null, changed, { entry ->
+                            if (archive.isShowing && port.current()) {
+                                quote(entry)
+                                archive.dismiss()
+                                if (page.isShowing) page.dismiss()
+                            }
+                        }, { if (archive.isShowing) archive.dismiss() })
                     }
-                }, { if (page.isShowing) page.dismiss() })
-            }
-        }
-        OpheliaChat(host, port, zh, ::open, kept) { room, uid, question, answer ->
-            if (saving.put(uid, true) == null) scope.launch {
-                try {
-                    if (answer.length > 8000) {
-                        host.message(if (zh) "内容超过单页上限，原文仍在对话里。" else "Too long for one page. Your conversation is unchanged.")
-                        return@launch
-                    }
-                    val page = withContext(Dispatchers.IO) {
-                        OpheliaBook.inDirectory(host.noBackupFilesDir).keep(room, uid, question, answer)
-                    }
-                    kept = kept + page.id
-                    if (port.attachedHere()) host.message(if (zh) "已收入我的书" else "Saved to My book")
-                } catch (e: CancellationException) { throw e }
-                catch (_: Exception) {
-                    if (port.attachedHere()) host.message(if (zh) "无法保存。原文仍在对话里。" else "Couldn’t save. Your conversation is unchanged.")
-                } finally { saving.remove(uid) }
+                }
             }
         }
     }
@@ -251,14 +228,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                 }
                 pages.isEmpty() -> Box(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        BookMark(violet, false)
-                        Spacer(Modifier.height(16.dp))
-                        Text(t("Worth keeping", "值得留下的片刻"), fontFamily = FontFamily.Serif, fontSize = 26.sp)
-                        Spacer(Modifier.height(12.dp))
-                        Text(t("A line you love, an idea, a different way of seeing yourself. Tap the bookmark under a reply to keep that exchange here, just for you.",
-                            "喜欢的一句话、一个灵感，或你眼中不一样的自己。轻点回复下的书签，就能把这段对话留给自己。"),
-                            textAlign = TextAlign.Center, color = colors.onSurfaceVariant, lineHeight = 24.sp)
-                        Spacer(Modifier.height(12.dp))
+                        Text(t("No saved excerpts", "暂无摘录"), fontFamily = FontFamily.Serif, fontSize = 22.sp)
                         TextButton(onClick = close) { Text(t("Back to chat", "回到对话"), color = violet) }
                     }
                 }

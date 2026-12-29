@@ -1,0 +1,334 @@
+package app.vivy.android
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import kotlinx.coroutines.*
+import kotlin.math.sin
+
+@Composable
+internal fun LibraryGlyph(ink: Color) {
+    Canvas(Modifier.size(21.dp)) {
+        val u = size.width / 21
+        for (x in listOf(3f,8f,14f)) drawLine(ink, Offset(x*u, if(x==8f) 2*u else 4*u),
+            Offset((if (x==14f) 18f else x)*u,18*u), 2.5f*u, StrokeCap.Round)
+    }
+}
+
+@Composable
+internal fun ReadingRoom(host: Main, port: RoomPort, room: String, zh: Boolean,
+                         archive: ((Set<String>) -> Unit) -> Unit) {
+    fun t(en: String, cn: String) = if (zh) cn else en
+    val writer = remember(port, room) { OpheliaWriter(host, port, room) }
+    val scope = rememberCoroutineScope()
+    var books by remember { mutableStateOf<List<OpheliaVolume>?>(null) }
+    var excerpts by remember { mutableStateOf<Boolean?>(false) }
+    var auto by remember { mutableStateOf(false) }
+    var request by remember { mutableStateOf<Boolean?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf("") }
+    fun update(work: suspend () -> Unit = {}) {
+        if (busy) return
+        busy = true
+        notice = ""
+        scope.launch {
+            try {
+                work()
+                books = writer.books()
+                auto = writer.automatic()
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { notice = t("Couldn’t update the shelf.", "书架未能更新。") }
+            finally { busy = false }
+        }
+    }
+    LaunchedEffect(writer) {
+        update()
+        excerpts = withContext(Dispatchers.IO) {
+            try { OpheliaBook.index(host.noBackupFilesDir).isNotEmpty() } catch (_: Exception) { null }
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (notice.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(notice, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
+            TextButton(onClick = { update() }) { Text(t("Refresh", "刷新")) }
+        }
+        books?.let { list ->
+            VolumeGrid(list, zh, Modifier.weight(1f), open = { volume ->
+                host.pages.open(volume.title, scroll = false, paged = true, privateInput = true) { page ->
+                    VolumeReader(volume, zh) { change ->
+                        if (change == null) writer.deny(volume) else writer.correct(volume,change)
+                        if (page.isShowing) page.dismiss()
+                        update()
+                    }
+                }
+            }) {
+                Column {
+                    if (list.isEmpty()) {
+                        Spacer(Modifier.height(24.dp))
+                        Text(t("Your first book", "你的第一本书"), fontFamily = FontFamily.Serif, fontSize = 28.sp)
+                        Spacer(Modifier.height(12.dp))
+                        Text(t("When a theme emerges in our conversations, I can turn it into a chapter. You can read the lines behind it and change what I got wrong.",
+                            "聊得多了，有些话题会反复出现。我可以把它们写成章节。你可以看原话，也可以纠正我的理解。"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 24.sp)
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    OutlinedButton(onClick = { request = false }, enabled = !busy) {
+                        Text(t("Review recent conversations", "整理最近的对话"))
+                    }
+                    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(t("Add chapters automatically", "自动续写"), Modifier.weight(1f).padding(end = 12.dp))
+                        Switch(auto, { enable -> if (enable) request = true else update { writer.automatic(false) } },
+                            enabled = !busy, modifier = Modifier.semantics { contentDescription = t("Automatic writing", "自动续写") })
+                    }
+                    if (excerpts != false) TextButton(onClick = { archive { excerpts = it.isNotEmpty() } }) {
+                        Text(t("Saved excerpts", "旧摘录"))
+                    }
+                }
+            }
+        }
+    }
+    request?.let { ongoing ->
+        AlertDialog(onDismissRequest = { request = null },
+            title = { Text(if (ongoing) t("Allow automatic chapters?", "允许自动续写？") else t("Look for a chapter?", "试着写一章？")) },
+            text = { Text(t("Ophelia will send up to six recent messages you wrote here and recent book titles to the selected model. This may use your plan. Attachments stay out.",
+                "Ophelia 会把你在这里说过的最近至多六条消息和近期书名发给所选模型，可能消耗额度。不发送附件。") +
+                if (ongoing) t(" This repeats as you chat until you turn it off here.", "你继续聊天时将自动整理，可随时在此关闭。") else "") },
+            confirmButton = { TextButton(onClick = {
+                request = null
+                update {
+                    if (ongoing) writer.automatic(true)
+                    else if (!writer.compose(approved = true)) notice = t("No new chapter yet.", "还没有新的章节。")
+                }
+            }) { Text(if (ongoing) t("Allow", "允许") else t("Just once", "仅这一次")) } },
+            dismissButton = { TextButton(onClick = { request = null }) { Text(t("Cancel", "取消")) } })
+    }
+}
+
+@Composable
+internal fun VolumeGrid(list: List<OpheliaVolume>, zh: Boolean, modifier: Modifier,
+                        open: (OpheliaVolume) -> Unit, footer: @Composable () -> Unit) {
+    val scale = LocalDensity.current.fontScale.coerceIn(1f, 2f)
+    LazyVerticalGrid(columns = GridCells.Adaptive(126.dp * scale), modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(22.dp),
+        contentPadding = PaddingValues(vertical = 16.dp, horizontal = 5.dp)) {
+        items(list, key = { it.id }) { v ->
+            Column(Modifier.clickable(onClickLabel = if (zh) "阅读" else "Read") { open(v) }) {
+                val pattern = v.id.hashCode().ushr(1)
+                val night = pattern % 2 == 0
+                val paper = if (night) Color(0xff211a32) else Color(0xffeee5da)
+                val ink = if (night) Color(0xfffff4e5) else Color(0xff2c2038)
+                Box(Modifier.fillMaxWidth().aspectRatio(.69f).shadow(4.dp, RoundedCornerShape(2.dp))
+                    .background(paper).clipToBounds()) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val w = size.width
+                        val h = size.height
+                        val plum = if (night) Color(0xffb4a4d9) else Color(0xff694477)
+                        if (night) {
+                            drawCircle(ink, .085f*w, Offset(w*(.26f+.05f*(pattern%9)),h*.61f))
+                            for (i in 0..20) drawLine(plum.copy(alpha = 1f-i*.04f),
+                                Offset(0f, h*(.66f + i*.018f)), Offset(w,h*(.72f + i*.009f)), w*.006f)
+                        } else for (i in 0..49) {
+                            val x = i/49f
+                            val y = h*(.73f + .04f*sin(x*6f))
+                            val r = h*(.028f + .11f*sin(x*3.14f)*sin(x*(9+pattern%12)))
+                            drawLine(plum, Offset(w*x, y-r), Offset(w*x, y+r), w*.008f)
+                        }
+                        drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(.24f),Color.White.copy(.16f),
+                            Color.Black.copy(.17f),Color.Transparent), endX=w*.07f), size = Size(w*.07f,h))
+                    }
+                    Column(Modifier.fillMaxWidth().fillMaxHeight(.53f).padding(start = 17.dp,end = 9.dp,top = 12.dp)) {
+                        Text("OPHELIA", fontSize = 9.sp, letterSpacing = 1.6.sp, color = ink)
+                        Spacer(Modifier.height(8.dp))
+                        Text(v.title, fontFamily = FontFamily.Serif, fontSize = 19.sp, lineHeight = 22.sp,
+                            color = ink, overflow = TextOverflow.Ellipsis, maxLines = 4)
+                    }
+                }
+                Spacer(Modifier.height(9.dp))
+                val count = remember(v.text) { chapters(v.text).size }
+                Text(if (zh) "共 $count 章" else if (count == 1) "1 chapter" else "$count chapters",
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        item(span = { GridItemSpan(maxLineSpan) }) { footer() }
+    }
+}
+
+private fun chapters(text: String) = text.split(Regex("(?m)(?=^## .)")).map { it.trim() }.filter { it.isNotEmpty() }
+private data class Leaf(val chapter: Int, val layout: TextLayoutResult, val from: Int, val to: Int,
+                        val top: Float, val bottom: Float)
+
+@Composable
+internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, save: suspend (String?) -> Unit) {
+    fun t(en: String, cn: String) = if (zh) cn else en
+    val scope = rememberCoroutineScope()
+    val dark = MaterialTheme.colorScheme.surface.luminance() < .45f
+    val paper = if (dark) Color(0xff211e26) else Color(0xfffbf7ef)
+    val ink = if (dark) Color(0xffebe3d9) else Color(0xff2b252e)
+    var type by remember { mutableIntStateOf(18) }
+    var dialog by remember { mutableStateOf("") }
+    var menu by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(book.text) }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val chapters = remember(book.text) { chapters(book.text) }
+    val measurer = rememberTextMeasurer()
+    var folio by remember { mutableStateOf("") }
+    var chapter by remember { mutableIntStateOf(0) }
+    var offset by remember { mutableIntStateOf(0) }
+    fun apply(change: String?) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try { save(change); dialog = "" }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { failed = true }
+            finally { busy = false }
+        }
+    }
+    Column(Modifier.fillMaxSize().background(paper)) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 14.dp)) {
+            val margin = if (maxWidth < 380.dp) 22.dp else 32.dp
+            val density = LocalDensity.current
+            val width = (constraints.maxWidth - 2 * with(density) { margin.roundToPx() }).coerceAtLeast(1)
+            val height = constraints.maxHeight
+            val pages = remember(measurer, width, height, type, ink, chapters) {
+                buildList {
+                    chapters.forEachIndexed { index, text ->
+                        val article = buildAnnotatedString {
+                            if (text.startsWith("## ")) {
+                                withStyle(SpanStyle(fontSize = (type + 7).sp)) {
+                                    append(text.substringBefore('\n').drop(3))
+                                }
+                                append("\n\n")
+                                append(text.substringAfter('\n', "").trimStart())
+                            } else append(text)
+                        }
+                        val layout = measurer.measure(article, style = TextStyle(color = ink, fontFamily = FontFamily.Serif,
+                            fontSize = type.sp, lineHeight = (type*1.58f).sp), constraints = Constraints(maxWidth = width))
+                        var first = 0
+                        while (first < layout.lineCount) {
+                            val top = layout.getLineTop(first)
+                            var last = first
+                            while (last + 1 < layout.lineCount && layout.getLineBottom(last+1)-top <= height) last++
+                            add(Leaf(index, layout, layout.getLineStart(first), layout.getLineEnd(last),
+                                top, layout.getLineBottom(last)))
+                            first = last + 1
+                        }
+                    }
+                }
+            }
+            if (pages.isEmpty()) return@BoxWithConstraints
+            key(pages) {
+                val pager = rememberPagerState(initialPage = pages.indexOfLast {
+                    it.chapter < chapter || it.chapter == chapter && it.from <= offset
+                }.coerceAtLeast(0)) { pages.size }
+                val leaf = pages[pager.settledPage]
+                LaunchedEffect(leaf) {
+                    chapter = leaf.chapter
+                    offset = leaf.from
+                    folio = "${pager.settledPage + 1} / ${pages.size}"
+                }
+                fun go(page: Int) {
+                    if (page in pages.indices) scope.launch { pager.animateScrollToPage(page) }
+                }
+                HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { index ->
+                    val page = pages[index]
+                    val passage = page.layout.layoutInput.text.text.substring(page.from, page.to)
+                    Box(Modifier.fillMaxSize().padding(horizontal = margin).clipToBounds().pointerInput(index) {
+                        detectTapGestures { go(index + if (it.x < size.width / 2) -1 else 1) }
+                    }) {
+                        Canvas(Modifier.fillMaxWidth().height(with(density) { (page.bottom-page.top).toDp() })
+                            .clipToBounds().semantics { contentDescription = passage }) {
+                            drawText(page.layout, topLeft = Offset(0f, -page.top))
+                        }
+                    }
+                }
+                if (dialog == "contents") AlertDialog(onDismissRequest = { dialog = "" },
+                    title = { Text(t("Contents", "目录")) },
+                    text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                        chapters.forEachIndexed { i, section ->
+                            Text("${i+1}   " + section.substringBefore('\n').removePrefix("## ").take(100),
+                                Modifier.fillMaxWidth().clickable { dialog = ""; go(pages.indexOfFirst { it.chapter == i }) }
+                                    .padding(vertical = 12.dp), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                    } }, confirmButton = { TextButton({ dialog = "" }) { Text(t("Done","完成")) } })
+
+            }
+        }
+        Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ dialog = "contents" }, Modifier.semantics { contentDescription = t("Contents", "目录") }) {
+                LibraryGlyph(ink)
+            }
+            Spacer(Modifier.width(48.dp))
+            Spacer(Modifier.weight(1f))
+            Text(folio, color = ink, fontSize = 13.sp, maxLines = 1)
+            Spacer(Modifier.weight(1f))
+            IconButton({ type = if (type == 22) 16 else type + 2 }, Modifier.semantics {
+                contentDescription = t("Text size", "字号")
+            }) { Text("Aa", fontFamily = FontFamily.Serif, color = ink) }
+            Box {
+                IconButton({ menu = true }, Modifier.semantics { contentDescription = t("Book options", "图书选项") }) {
+                    Text("•••", color = ink)
+                }
+                DropdownMenu(menu, { menu = false }) {
+                    fun choose(name: String) { menu = false; failed = false; dialog = name }
+                    DropdownMenuItem({ Text(t("View sources", "查看依据")) }, { choose("sources") })
+                    DropdownMenuItem({ Text(t("Correct text", "修订正文")) }, { choose("correct") })
+                    DropdownMenuItem({ Text(t("Remove book", "移除本书"), color = MaterialTheme.colorScheme.error) },
+                        { choose("remove") })
+                }
+            }
+        }
+    }
+    if (dialog in listOf("sources","correct","remove")) {
+        val correcting = dialog == "correct"
+        val removing = dialog == "remove"
+        fun cancel() { if (!busy) { dialog = ""; editing = book.text } }
+        AlertDialog(onDismissRequest = ::cancel,
+            title = { Text(when {
+                removing -> t("Remove this book?", "移除本书？")
+                correcting -> t("Correct text", "修订正文")
+                else -> t("Your words", "你的原话")
+            }) },
+            text = { Column {
+                if (failed) Text(t("Couldn’t save. Reopen the book to check for changes.", "保存失败，请重新打开查看。"),
+                    color = MaterialTheme.colorScheme.error)
+                when {
+                    removing -> Text(t("The conversation stays. These passages won’t be used for another book.",
+                        "原对话将保留。这些段落不会再次用于成书。"))
+                    correcting -> OutlinedTextField(editing, { if (it.length <= 12000) editing = it }, enabled = !busy,
+                        supportingText = { Text(t("Your revision won’t be rewritten automatically.", "此后将保留你的修订，不再自动续写此书。")) })
+                    else -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                        book.sources.forEach { Text(it.quote, Modifier.padding(vertical = 10.dp)) }
+                    }
+                }
+            } },
+            confirmButton = { TextButton(onClick = {
+                if (removing) apply(null) else if (correcting) apply(editing) else cancel()
+            }, enabled = !busy && (!correcting || (editing.isNotBlank() && editing != book.text))) {
+                Text(if (removing) t("Remove", "移除") else if (correcting) t("Save", "保存") else t("Done", "完成"))
+            } },
+            dismissButton = { if (correcting || removing) TextButton(::cancel, enabled = !busy) { Text(t("Cancel","取消")) } })
+    }
+}
