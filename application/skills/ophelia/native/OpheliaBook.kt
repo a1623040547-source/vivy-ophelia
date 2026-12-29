@@ -14,6 +14,7 @@ internal class OpheliaPage internal constructor(
 /** Private book file under the owner's noBackupFilesDir. All methods do blocking IO. */
 internal class OpheliaBook private constructor(private val file: File) {
     companion object {
+        fun inDirectory(root: File) = open(File(root.canonicalFile, "ophelia/book.bin"))
         private const val MAGIC = 0x4f504801
         private const val MAX = 16L * 1024 * 1024
         private const val LIMIT = 32000

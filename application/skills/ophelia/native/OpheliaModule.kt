@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
 import org.json.JSONObject
-import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -89,7 +88,7 @@ internal class OpheliaModule : SkillModule, SkillPages {
         }
         fun load() = perform(t("Couldn’t open your pages.", "暂时无法打开书页。")) {
             val (file, entries) = withContext(Dispatchers.IO) {
-                val b = OpheliaBook.open(File(host.noBackupFilesDir.canonicalFile, "ophelia/book.bin"))
+                val b = OpheliaBook.inDirectory(host.noBackupFilesDir)
                 b to b.pages()
             }
             book = file
