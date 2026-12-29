@@ -99,7 +99,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String,
     val roomId = thread?.room
     var quote by remember(port, roomId) { mutableStateOf<OpheliaQuote?>(null) }
     fun showBook() {
-        val room = roomId ?: return
+        val room = thread?.room ?: return
         if (!port.attachedHere()) return
         val project = port.projectKey
         openingBlocked = true
@@ -308,9 +308,11 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String,
                     .padding(horizontal = 14.dp, vertical = 10.dp)) { port.AssistantReply(text) }
             }
         }
+        // The toolbar lives in a separate composition slot. Observe room readiness there.
+        val openShelf = androidx.compose.runtime.rememberUpdatedState<() -> Unit> { showBook() }
         port.RoomTitle {
-            Row(Modifier.heightIn(min=48.dp).clickable(enabled=roomId != null, role=Role.Button,
-                onClickLabel=t("Open bookshelf", "打开书架")) { showBook() }
+            Row(Modifier.heightIn(min=48.dp).clickable(enabled=thread != null, role=Role.Button,
+                onClickLabel=t("Open bookshelf", "打开书架")) { openShelf.value() }
                 .semantics(mergeDescendants = true) { heading() }.padding(horizontal=8.dp),
                 verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 SkillIcon(art, "Ophelia", Modifier.size(32.dp))
