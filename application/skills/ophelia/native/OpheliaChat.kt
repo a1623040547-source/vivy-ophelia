@@ -85,7 +85,6 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String,
     var thread by remember(port) { mutableStateOf<OpheliaThread?>(null) }
     var opening by remember(port) { mutableStateOf<OpheliaOpening?>(null) }
     val projectKey = port.projectKey
-    val returns = remember(port, projectKey) { mutableStateMapOf<String, OpheliaOpening>() }
     val confirmed = remember(port, projectKey) { mutableSetOf<String>() }
     var openingBlocked by remember(port) { mutableStateOf(false) }
     val turns = remember(port) { mutableStateListOf<Exchange>() }
@@ -178,15 +177,6 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String,
                 loaded += result ?: Exchange(uid, "", "Unavailable", "", "")
             }
             if (loaded.firstOrNull()?.running == true) admissionFailed = false
-            val prior = withContext(Dispatchers.IO) {
-                loaded.mapNotNull { turn ->
-                    runCatching { OpheliaOpening.read(host.noBackupFilesDir, state.room, turn.uid, projectKey) }
-                        .getOrNull()?.let { turn.uid to it }
-                }
-            }
-            for ((evidence, line) in prior) confirm(evidence, line)
-            if (!port.current()) return@LaunchedEffect
-            returns.putAll(prior)
             turns.clear()
             turns.addAll(loaded)
             thread = state
@@ -248,10 +238,10 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String,
                     List(rows.length()) { rows.getJSONObject(it).getString("name") }
                 }
                 val data = if (selected == null) {
-                    when (val anchor = state.preceding(retry?.uid)) {
+                    when (state.preceding(retry?.uid)) {
                         null -> ""
                         "" -> opening?.guidance().orEmpty()
-                        else -> returns[anchor]?.guidance().orEmpty()
+                        else -> ""
                     }
                 } else try {
                     withContext(Dispatchers.IO) { selected.data(host.noBackupFilesDir, state.room, project) }
@@ -335,22 +325,23 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String,
                         .fillMaxWidth(.86f).wrapContentWidth(Alignment.End)
                         .background(colors.surfaceVariant, RoundedCornerShape(20.dp)).padding(14.dp, 10.dp))
                     Spacer(Modifier.height(14.dp))
-                    val bubbles = if (turn.stream.isBlank()) turn.lines else turn.lines +
-                        OpheliaLine(turn.job + "/live", turn.stream)
-                    for (line in bubbles) key(line.id) {
-                        reply(line.text)
-                    }
-                    returns[turn.uid]?.let { line -> key(line.uid) { reply(line.text) } }
-                    if (turn.running) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (turn.stream.isBlank()) {
-                                SkillIcon(art, "Ophelia", Modifier.size(32.dp))
-                                Spacer(Modifier.width(8.dp))
+                    val slot = turn.job + "/final"
+                    for (line in turn.lines) if(line.id != slot) key(line.id) { reply(line.text) }
+                    val final = turn.lines.lastOrNull { it.id == slot }
+                    if (turn.running || final != null) key(slot) {
+                        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp),verticalAlignment = Alignment.Top) {
+                            SkillIcon(art,"Ophelia",Modifier.padding(top = 4.dp).size(32.dp))
+                            Spacer(Modifier.width(8.dp))
+                            val waiting = turn.running && turn.stream.isBlank()
+                            Box(Modifier.weight(1f,fill=false)
+                                .background(accent.copy(.055f), RoundedCornerShape(4.dp,18.dp,18.dp,18.dp))
+                                .then(if(waiting) Modifier else Modifier.padding(horizontal = 14.dp,vertical = 10.dp))) {
+                                port.PacedReply(final?.text ?: turn.stream,slot,turn.running) {
                                 val pulse = rememberInfiniteTransition(label = "Reply")
                                 val step = pulse.animateFloat(0f, 3f, infiniteRepeatable(
                                     tween(1150, easing = LinearEasing)), label = "Dots")
                                 Canvas(Modifier.size(60.dp, 36.dp)
-                                    .background(accent.copy(.07f), RoundedCornerShape(4.dp,18.dp,18.dp,18.dp))
+
                                     .semantics { contentDescription = t("Ophelia is typing", "Ophelia 正在输入") }) {
                                     for (i in 0..2) {
                                         val strength = kotlin.math.cos((step.value - i) * 2.094f)
@@ -358,8 +349,9 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String,
                                             Offset(center.x + (i-1)*11.dp.toPx(), center.y))
                                     }
                                 }
-                            } else Spacer(Modifier.width(40.dp))
-                            if (roomId != null && turn.job.isNotEmpty()) {
+                                }
+                            }
+                            if (turn.running && roomId != null && turn.job.isNotEmpty()) {
                                 IconButton(onClick = { port.stopAgent(roomId, turn.uid, turn.job) },
                                     modifier = Modifier.semantics { contentDescription = t("Stop this reply", "停止这条回复") }) {
                                     Glyph("close", colors.onSurfaceVariant, Modifier.size(16.dp))
