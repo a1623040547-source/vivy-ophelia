@@ -100,7 +100,9 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?
     val list = rememberLazyListState()
     var thread by remember(port) { mutableStateOf<OpheliaThread?>(null) }
     var opening by remember(port) { mutableStateOf<OpheliaOpening?>(null) }
-    val returns = remember(port) { mutableStateMapOf<String, OpheliaOpening>() }
+    val projectKey = port.projectKey
+    val returns = remember(port, projectKey) { mutableStateMapOf<String, OpheliaOpening>() }
+    val confirmed = remember(port, projectKey) { mutableSetOf<String>() }
     var openingBlocked by remember(port) { mutableStateOf(false) }
     val turns = remember(port) { mutableStateListOf<Exchange>() }
     var draft by remember(port) { mutableStateOf("") }
@@ -161,6 +163,17 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?
                 catch (e: IllegalArgumentException) { null }
                 catch (e: IllegalStateException) { null }
             }
+            // A crash may have occurred between durable local publication and Core's ack.
+            // Never generate a second message to reconstruct an acknowledgement.
+            suspend fun confirm(evidence: String, line: OpheliaOpening) {
+                if (line.uid in confirmed || !port.current()) return
+                try {
+                    if (port.confirmSavedOpening(state.room, evidence, line.uid)) confirmed.add(line.uid)
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { /* Retry on the next read. Keep the saved line. */ }
+            }
+            if (!port.current()) return@LaunchedEffect
+            opening?.let { confirm("", it) }
             val loaded = mutableListOf<Exchange>()
             for (uid in state.ids.takeLast(limit).asReversed()) {
                 val result = receipt(uid)
@@ -183,10 +196,12 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?
             if (loaded.firstOrNull()?.running == true) admissionFailed = false
             val prior = withContext(Dispatchers.IO) {
                 loaded.mapNotNull { turn ->
-                    runCatching { OpheliaOpening.read(host.noBackupFilesDir, state.room, turn.uid) }
+                    runCatching { OpheliaOpening.read(host.noBackupFilesDir, state.room, turn.uid, projectKey) }
                         .getOrNull()?.let { turn.uid to it }
                 }
             }
+            for ((evidence, line) in prior) confirm(evidence, line)
+            if (!port.current()) return@LaunchedEffect
             returns.putAll(prior)
             turns.clear()
             turns.addAll(loaded)
@@ -241,13 +256,13 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?
         val request = voice + " The last exchange is past conversation. If an interesting thread is open, " +
             "offer one gentle new angle on something they said. Respect endings and refusals. " +
             "If a return would be intrusive or there is no good reason, return only [quiet]."
-        port.opening(state.room, request, returnId, recallSource = true,
+        port.opening(state.room, request, returnId, recallSource = true, projectKey = projectKey,
             idle = { idle() && !port.pickingAttachments(state.room) }) { uid, text ->
             if (!idle() || text.contains("[quiet]", true)) return@opening false
             val line = OpheliaOpening(uid, text)
             val saved = withContext(Dispatchers.IO) {
                 val job = coroutineContext.job
-                eligible() && line.publish(host.noBackupFilesDir, state, returnId) { job.isActive && idle() }
+                eligible() && line.publish(host.noBackupFilesDir, state, returnId, projectKey) { job.isActive && idle() }
             }
             if (saved) returns[returnId] = line
             saved
@@ -277,9 +292,11 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?
                     List(rows.length()) { rows.getJSONObject(it).getString("name") }
                 }
                 val data = if (selected == null) {
-                    if (state.ids.isEmpty() || (retry?.status == "Unsent" && state.ids.size == 1))
-                        opening?.guidance().orEmpty()
-                    else if (retry == null) returns[state.ids.lastOrNull()]?.guidance().orEmpty() else ""
+                    when (val anchor = state.preceding(retry?.uid)) {
+                        null -> ""
+                        "" -> opening?.guidance().orEmpty()
+                        else -> returns[anchor]?.guidance().orEmpty()
+                    }
                 } else try {
                     withContext(Dispatchers.IO) { selected.data(host.noBackupFilesDir, state.room, project) }
                 } catch (e: CancellationException) { throw e }

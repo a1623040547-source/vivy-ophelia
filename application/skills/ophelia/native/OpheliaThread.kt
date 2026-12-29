@@ -31,6 +31,14 @@ internal data class OpheliaThread(val room: String, val ids: List<String>, val p
         else -> pendingShare.takeIf { it == current }
     }
 
+    // Only a not-yet-admitted reply needs local context. An accepted retry resumes Core.
+    fun preceding(retryUid: String?): String? = when {
+        retryUid == null && pending.isEmpty() -> ids.lastOrNull().orEmpty()
+        retryUid != null && pending.isNotEmpty() && retryUid == ids.lastOrNull() ->
+            ids.getOrNull(ids.lastIndex - 1).orEmpty()
+        else -> null
+    }
+
     // A draft belongs to this room at this point in its history. It never enters a
     // request until the user sends it. Keep the disk copy outside Android backup.
     private val anchor get() = room + "/" + ids.lastOrNull().orEmpty()
@@ -203,24 +211,32 @@ internal data class OpheliaOpening(val uid: String, val text: String) {
             return File(root, "ophelia-opening-$room$suffix.bin").toPath()
         }
 
-        fun read(root: File, room: String, after: String = ""): OpheliaOpening? {
+        // Keep introductions compatible. A return must also match its source and mounted
+        // project. An unscoped experimental file cannot be adopted by the current project.
+        private fun binding(room: String, after: String, project: String): String {
+            if (after.isEmpty()) return room
+            require(project.isNotBlank())
+            return "return/" + UUID.nameUUIDFromBytes("ophelia/$room/$after/$project".toByteArray())
+        }
+
+        fun read(root: File, room: String, after: String = "", project: String = ""): OpheliaOpening? {
             val file = path(root, room, after)
             check(!Files.isSymbolicLink(file))
             if (Files.notExists(file)) return null
             return java.io.DataInputStream(Files.newInputStream(file).buffered()).use {
-                check(it.readUTF() == room)
+                if (it.readUTF() != binding(room, after, project)) return null
                 OpheliaOpening(it.readUTF(), it.readUTF()).also { _ -> check(it.read() == -1) }
             }
         }
     }
 
-    fun publish(root: File, state: OpheliaThread, after: String = "", idle: () -> Boolean): Boolean {
+    fun publish(root: File, state: OpheliaThread, after: String = "", project: String = "", idle: () -> Boolean): Boolean {
         if (state.ids.lastOrNull().orEmpty() != after || state.pending.isNotEmpty() || !idle()) return false
         val tmp = File.createTempFile("ophelia-opening", ".tmp", root)
         try {
             tmp.outputStream().use { stream ->
                 val out = java.io.DataOutputStream(stream.buffered())
-                out.writeUTF(state.room)
+                out.writeUTF(binding(state.room, after, project))
                 out.writeUTF(uid)
                 out.writeUTF(text)
                 out.flush()
@@ -228,7 +244,7 @@ internal data class OpheliaOpening(val uid: String, val text: String) {
             }
             synchronized(Companion) {
                 val file = path(root, state.room, after)
-                if (!Files.notExists(file)) return read(root, state.room, after) == this
+                if (!Files.notExists(file)) return read(root, state.room, after, project) == this
                 if (OpheliaThread.open(root) != state || state.draft(root).isNotEmpty() || !idle()) return false
                 Files.move(tmp.toPath(), file, StandardCopyOption.ATOMIC_MOVE)
                 return true
