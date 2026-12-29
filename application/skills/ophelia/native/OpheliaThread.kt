@@ -186,13 +186,25 @@ internal data class OpheliaOpening(val uid: String, val text: String) {
     fun guidance() = "Ophelia's preceding assistant message (context only):\n" + text.take(2100).trimEnd { it.isHighSurrogate() }
 
     companion object {
-        private fun path(root: File, room: String): java.nio.file.Path {
+        // A bookmark is an interest signal only. Never use edited book text as model input.
+        fun canReturn(page: OpheliaPage?, now: Long, zone: java.time.ZoneId): Boolean {
+            if (page == null || page.isComparison || page.revision != 1L) return false
+            val hour = 3_600_000L
+            if (now - page.updatedAt !in 18 * hour..168 * hour) return false
+            fun day(time: Long) = java.time.Instant.ofEpochMilli(time).atZone(zone).toLocalDate()
+            return day(now) > day(page.updatedAt)
+        }
+        private fun path(root: File, room: String, after: String): java.nio.file.Path {
             require(UUID.fromString(room).toString() == room)
-            return File(root, "ophelia-opening-$room.bin").toPath()
+            val suffix = if (after.isEmpty()) "" else {
+                require(UUID.fromString(after).toString() == after)
+                "-$after"
+            }
+            return File(root, "ophelia-opening-$room$suffix.bin").toPath()
         }
 
-        fun read(root: File, room: String): OpheliaOpening? {
-            val file = path(root, room)
+        fun read(root: File, room: String, after: String = ""): OpheliaOpening? {
+            val file = path(root, room, after)
             check(!Files.isSymbolicLink(file))
             if (Files.notExists(file)) return null
             return java.io.DataInputStream(Files.newInputStream(file).buffered()).use {
@@ -202,8 +214,8 @@ internal data class OpheliaOpening(val uid: String, val text: String) {
         }
     }
 
-    fun publish(root: File, state: OpheliaThread, idle: () -> Boolean): Boolean {
-        if (state.ids.isNotEmpty() || !idle()) return false
+    fun publish(root: File, state: OpheliaThread, after: String = "", idle: () -> Boolean): Boolean {
+        if (state.ids.lastOrNull().orEmpty() != after || state.pending.isNotEmpty() || !idle()) return false
         val tmp = File.createTempFile("ophelia-opening", ".tmp", root)
         try {
             tmp.outputStream().use { stream ->
@@ -215,8 +227,8 @@ internal data class OpheliaOpening(val uid: String, val text: String) {
                 stream.fd.sync()
             }
             synchronized(Companion) {
-                val file = path(root, state.room)
-                if (!Files.notExists(file)) return read(root, state.room) == this
+                val file = path(root, state.room, after)
+                if (!Files.notExists(file)) return read(root, state.room, after) == this
                 if (OpheliaThread.open(root) != state || state.draft(root).isNotEmpty() || !idle()) return false
                 Files.move(tmp.toPath(), file, StandardCopyOption.ATOMIC_MOVE)
                 return true

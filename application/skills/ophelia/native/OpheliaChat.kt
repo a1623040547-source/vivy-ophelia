@@ -100,6 +100,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?
     val list = rememberLazyListState()
     var thread by remember(port) { mutableStateOf<OpheliaThread?>(null) }
     var opening by remember(port) { mutableStateOf<OpheliaOpening?>(null) }
+    val returns = remember(port) { mutableStateMapOf<String, OpheliaOpening>() }
     var openingBlocked by remember(port) { mutableStateOf(false) }
     val turns = remember(port) { mutableStateListOf<Exchange>() }
     var draft by remember(port) { mutableStateOf("") }
@@ -180,6 +181,13 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?
                 loaded += result ?: Exchange(uid, "", "Unavailable", "", "")
             }
             if (loaded.firstOrNull()?.running == true) admissionFailed = false
+            val prior = withContext(Dispatchers.IO) {
+                loaded.mapNotNull { turn ->
+                    runCatching { OpheliaOpening.read(host.noBackupFilesDir, state.room, turn.uid) }
+                        .getOrNull()?.let { turn.uid to it }
+                }
+            }
+            returns.putAll(prior)
             turns.clear()
             turns.addAll(loaded)
             thread = state
@@ -215,6 +223,37 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?
         }
     }
 
+    val latest = turns.firstOrNull()
+    val returnId = latest?.uid
+    val returnPage = if (roomId != null && returnId != null) OpheliaBook.pageId(roomId, returnId) else null
+    val canReturn = returnPage != null && returnPage in kept && latest?.finished == true &&
+        returnId !in returns.keys && noFiles && !openingBlocked && !sending && !error &&
+        draft.isEmpty() && quote == null && thread?.pending.isNullOrEmpty()
+    LaunchedEffect(port, roomId, returnId, canReturn) {
+        val state = thread ?: return@LaunchedEffect
+        if (!canReturn || returnPage == null || returnId == null) return@LaunchedEffect
+        fun idle() = !openingBlocked && thread == state && turns.firstOrNull()?.uid == returnId &&
+            returnId !in returns && draft.isEmpty() && noFiles && !sending && !error && quote == null
+        fun eligible() = OpheliaOpening.canReturn(OpheliaBook.selected(host.noBackupFilesDir, returnPage),
+            System.currentTimeMillis(), java.time.ZoneId.systemDefault())
+        delay(800)
+        if (!idle() || !withContext(Dispatchers.IO) { runCatching { eligible() }.getOrDefault(false) }) return@LaunchedEffect
+        val request = voice + " The last exchange is past conversation. If an interesting thread is open, " +
+            "offer one gentle new angle on something they said. Respect endings and refusals. " +
+            "If a return would be intrusive or there is no good reason, return only [quiet]."
+        port.opening(state.room, request, returnId, recallSource = true,
+            idle = { idle() && !port.pickingAttachments(state.room) }) { uid, text ->
+            if (!idle() || text.contains("[quiet]", true)) return@opening false
+            val line = OpheliaOpening(uid, text)
+            val saved = withContext(Dispatchers.IO) {
+                val job = coroutineContext.job
+                eligible() && line.publish(host.noBackupFilesDir, state, returnId) { job.isActive && idle() }
+            }
+            if (saved) returns[returnId] = line
+            saved
+        }
+    }
+
     fun send(retry: Exchange? = null) {
         val state = thread ?: return
         if (sending || !port.attachedHere() || !ready || state.pendingQuote) return
@@ -239,7 +278,8 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?
                 }
                 val data = if (selected == null) {
                     if (state.ids.isEmpty() || (retry?.status == "Unsent" && state.ids.size == 1))
-                        opening?.guidance().orEmpty() else ""
+                        opening?.guidance().orEmpty()
+                    else if (retry == null) returns[state.ids.lastOrNull()]?.guidance().orEmpty() else ""
                 } else try {
                     withContext(Dispatchers.IO) { selected.data(host.noBackupFilesDir, state.room, project) }
                 } catch (e: CancellationException) { throw e }
@@ -312,6 +352,13 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?
                             .background(accent.copy(alpha = .055f), RoundedCornerShape(18.dp, 18.dp, 18.dp, 4.dp))
                             .padding(horizontal = 14.dp, vertical = 10.dp)) {
                             port.AssistantReply(line.text)
+                        }
+                    }
+                    returns[turn.uid]?.let { line ->
+                        key(line.uid) {
+                            Column(Modifier.padding(end = 16.dp, top = 8.dp, bottom = 8.dp)
+                                .background(accent.copy(alpha = .055f), RoundedCornerShape(18.dp,18.dp,18.dp,4.dp))
+                                .padding(horizontal = 14.dp, vertical = 10.dp)) { port.AssistantReply(line.text) }
                         }
                     }
                     if (turn.running && turn.stream.isBlank()) CircularProgressIndicator(Modifier.size(16.dp), accent, 2.dp)

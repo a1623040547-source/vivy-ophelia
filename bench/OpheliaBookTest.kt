@@ -22,6 +22,20 @@ fun main() {
         val sent = initial.begin(fresh, "A reply")
         check(!intro.publish(fresh, sent) { true })
         check(OpheliaOpening.read(fresh, initial.room) == intro)
+        val anchor = sent.ids.last()
+        val reply = OpheliaOpening(java.util.UUID.randomUUID().toString(), "A different angle")
+        check(!reply.publish(fresh, sent, anchor) { true })
+        val finished = sent.accept(fresh, anchor, "A reply")
+        check(!reply.publish(fresh, finished, intro.uid) { true })
+        check(reply.publish(fresh, finished, anchor) { true })
+        check(!intro.publish(fresh, finished, anchor) { true })
+        check(OpheliaOpening.read(fresh, initial.room, anchor) == reply)
+        check(OpheliaOpening.read(fresh, initial.room) == intro)
+        val day = 86_400_000L
+        val zone = java.time.ZoneOffset.UTC
+        fun allowed(age: Long, version: Long = 1) = OpheliaOpening.canReturn(
+            OpheliaPage(anchor, version, "a", "b", 2*day), 2*day + age, zone)
+        check(!allowed(0) && !allowed(day - 1) && allowed(day) && !allowed(day,2) && !allowed(8*day))
         val root = dir.resolve("legacy")
         val book0 = OpheliaBook.inDirectory(root)
         check(book0.pages().isEmpty())
