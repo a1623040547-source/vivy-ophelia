@@ -114,7 +114,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?
     var quote by remember(port, roomId) { mutableStateOf<OpheliaQuote?>(null) }
     fun showBook(page: String?) {
         val room = roomId ?: return
-        val project = host.space.currentProject().ifBlank { "chat/" + port.thread }
+        val project = port.projectKey
         book(page) { entry ->
             if (port.current()) quote = OpheliaQuote.select(room, project, entry)
         }
@@ -190,7 +190,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?
         val state = thread ?: return
         if (sending || !port.attachedHere() || !ready || state.pendingQuote) return
         val selected = if (retry == null) quote else null
-        val project = host.space.currentProject().ifBlank { "chat/" + port.thread }
+        val project = port.projectKey
         val revision = state.revisionFor(shareId, retry?.uid) ?: return
         if (!port.conversation.connected()) {
             port.showConnection {}
