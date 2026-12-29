@@ -64,13 +64,15 @@ private fun JSONObject.exchange(uid: String, before: Exchange?): Exchange {
 private fun TransferLabels(names: List<String>) {
     if (names.isEmpty()) return
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (name in names) Box(Modifier.height(56.dp).widthIn(max = 185.dp)
-            .background(colors.surfaceVariant, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp),
-            contentAlignment = Alignment.CenterStart) {
-            Text(name, color = colors.onSurfaceVariant, fontSize = 14.sp,
-                maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (name in names) Box(Modifier.height(56.dp).widthIn(max = 185.dp)
+                .background(colors.surfaceVariant, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp),
+                contentAlignment = Alignment.CenterStart) {
+                Text(name, color = colors.onSurfaceVariant, fontSize = 14.sp,
+                    maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            }
         }
     }
 }
