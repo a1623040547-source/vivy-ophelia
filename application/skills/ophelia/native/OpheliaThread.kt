@@ -177,3 +177,50 @@ internal fun opheliaLines(job: String, earlier: List<OpheliaLine>, parts: List<O
     if (final.text.isNotBlank() && final.text != lines.values.lastOrNull()?.text) lines[final.id] = final
     return lines.values.toList()
 }
+
+// No goal or Core job exists for an assistant who speaks first. Never add its uid to turn ids.
+internal data class OpheliaOpening(val uid: String, val text: String) {
+    init {
+        require(UUID.fromString(uid).toString() == uid && text.isNotBlank() && text.length <= 4000)
+    }
+    fun guidance() = "Ophelia's preceding assistant message (context only):\n" + text.take(2100).trimEnd { it.isHighSurrogate() }
+
+    companion object {
+        private fun path(root: File, room: String): java.nio.file.Path {
+            require(UUID.fromString(room).toString() == room)
+            return File(root, "ophelia-opening-$room.bin").toPath()
+        }
+
+        fun read(root: File, room: String): OpheliaOpening? {
+            val file = path(root, room)
+            check(!Files.isSymbolicLink(file))
+            if (Files.notExists(file)) return null
+            return java.io.DataInputStream(Files.newInputStream(file).buffered()).use {
+                check(it.readUTF() == room)
+                OpheliaOpening(it.readUTF(), it.readUTF()).also { _ -> check(it.read() == -1) }
+            }
+        }
+    }
+
+    fun publish(root: File, state: OpheliaThread, idle: () -> Boolean): Boolean {
+        if (state.ids.isNotEmpty() || !idle()) return false
+        val tmp = File.createTempFile("ophelia-opening", ".tmp", root)
+        try {
+            tmp.outputStream().use { stream ->
+                val out = java.io.DataOutputStream(stream.buffered())
+                out.writeUTF(state.room)
+                out.writeUTF(uid)
+                out.writeUTF(text)
+                out.flush()
+                stream.fd.sync()
+            }
+            synchronized(Companion) {
+                val file = path(root, state.room)
+                if (!Files.notExists(file)) return read(root, state.room) == this
+                if (OpheliaThread.open(root) != state || state.draft(root).isNotEmpty() || !idle()) return false
+                Files.move(tmp.toPath(), file, StandardCopyOption.ATOMIC_MOVE)
+                return true
+            }
+        } finally { tmp.delete() }
+    }
+}

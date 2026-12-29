@@ -101,6 +101,8 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
     var thread by remember(port) { mutableStateOf<OpheliaThread?>(null) }
+    var opening by remember(port) { mutableStateOf<OpheliaOpening?>(null) }
+    var openingBlocked by remember(port) { mutableStateOf(false) }
     val turns = remember(port) { mutableStateListOf<Exchange>() }
     var draft by remember(port) { mutableStateOf("") }
     var sending by remember(port) { mutableStateOf(false) }
@@ -115,6 +117,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?
     fun showBook(page: String?) {
         val room = roomId ?: return
         val project = port.projectKey
+        openingBlocked = true
         book(page) { entry ->
             if (port.current()) quote = OpheliaQuote.select(room, project, entry)
         }
@@ -153,6 +156,12 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?
                 throw CancellationException("Room closed")
             }
             if (thread == null) draft = withContext(Dispatchers.IO) { state.draft(host.noBackupFilesDir) }
+            opening = withContext(Dispatchers.IO) {
+                try { OpheliaOpening.read(host.noBackupFilesDir, state.room) }
+                catch (e: java.io.IOException) { null } // One damaged greeting cannot block the conversation.
+                catch (e: IllegalArgumentException) { null }
+                catch (e: IllegalStateException) { null }
+            }
             val loaded = mutableListOf<Exchange>()
             for (uid in state.ids.takeLast(limit).asReversed()) {
                 val result = receipt(uid)
@@ -186,6 +195,28 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?
         catch (_: Exception) { error = true }
     }
 
+    val noFiles by rememberUpdatedState(ready && shareId.isEmpty())
+    val canOpen = roomId != null && noFiles && !openingBlocked && opening == null &&
+        thread?.ids?.isEmpty() == true && draft.isEmpty() && !sending && !error && quote == null
+    LaunchedEffect(port, roomId, canOpen) {
+        val state = thread ?: return@LaunchedEffect
+        if (!canOpen) return@LaunchedEffect
+        fun idle() = !openingBlocked && thread == state && turns.isEmpty() && opening == null &&
+            draft.isEmpty() && noFiles && !sending && !error && quote == null
+        val introduction = voice + " Introduce yourself simply and offer a small opening for conversation. " +
+            "You have no personal history to draw on. " + if (zh) "Speak Chinese." else "Speak English."
+        port.opening(state.room, introduction, idle = { idle() && !port.pickingAttachments(state.room) }) { uid, text ->
+            if (!idle()) return@opening false
+            val line = OpheliaOpening(uid, text)
+            val saved = withContext(Dispatchers.IO) {
+                val job = coroutineContext.job
+                line.publish(host.noBackupFilesDir, state) { job.isActive && idle() }
+            }
+            if (saved) opening = line
+            saved
+        }
+    }
+
     fun send(retry: Exchange? = null) {
         val state = thread ?: return
         if (sending || !port.attachedHere() || !ready || state.pendingQuote) return
@@ -208,7 +239,10 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?
                     val rows = checkNotNull(files).getJSONArray("attachments")
                     List(rows.length()) { rows.getJSONObject(it).getString("name") }
                 }
-                val data = if (selected == null) "" else try {
+                val data = if (selected == null) {
+                    if (state.ids.isEmpty() || (retry?.status == "Unsent" && state.ids.size == 1))
+                        opening?.guidance().orEmpty() else ""
+                } else try {
                     withContext(Dispatchers.IO) { selected.data(host.noBackupFilesDir, state.room, project) }
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) {
@@ -253,15 +287,13 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?
             Spacer(Modifier.width(6.dp))
             Text(t("My book", "我的书"), color = colors.onSurface)
         }
-        if (turns.isEmpty()) {
+        if (turns.isEmpty() && opening == null) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (thread != null && !error) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     val art = remember(host) { host.skills.library.installed().firstOrNull { it.id == "ophelia" }?.icon }
                     SkillIcon(art, "Ophelia", Modifier.size(64.dp))
                     Spacer(Modifier.height(16.dp))
-                    Text(t("Hi, I’m Ophelia.", "你好，我是 Ophelia。"), fontFamily = FontFamily.Serif, fontSize = 25.sp)
-                    Spacer(Modifier.height(6.dp))
-                    Text(t("What’s on your mind?", "今天想聊些什么？"), color = colors.onSurfaceVariant)
+                    Text("Ophelia", fontFamily = FontFamily.Serif, fontSize = 25.sp)
                 }
             }
         } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true) {
@@ -324,6 +356,15 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?
                         color = colors.onSurfaceVariant)
                 }
             }
+            if ((thread?.ids?.size ?: 0) <= limit) opening?.let { line ->
+                item(key = line.uid) {
+                    Column(Modifier.padding(end = 16.dp, bottom = 8.dp)
+                        .background(accent.copy(alpha = .055f), RoundedCornerShape(18.dp, 18.dp, 18.dp, 4.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        port.AssistantReply(line.text)
+                    }
+                }
+            }
             if ((thread?.ids?.size ?: 0) > limit) item {
                 TextButton({ limit += 12 }, enabled = !sending) { Text(t("Earlier messages", "更早的消息")) }
             }
@@ -363,6 +404,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String?
             verticalAlignment = Alignment.CenterVertically) {
             if (roomId != null) port.AttachmentButton(roomId, zh, editable && ready)
             BasicTextField(draft, { text ->
+                openingBlocked = true
                 draft = text
                 thread?.edit(text) { host.noBackupFilesDir }
             }, Modifier.weight(1f).padding(vertical = 12.dp).semantics {

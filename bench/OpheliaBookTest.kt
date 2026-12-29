@@ -6,6 +6,22 @@ import java.nio.file.Files
 fun main() {
     val dir = Files.createTempDirectory("ophelia-test").toFile()
     try {
+        val fresh = dir.resolve("opening").also { it.mkdirs() }
+        val initial = OpheliaThread.open(fresh)
+        val intro = OpheliaOpening(java.util.UUID.randomUUID().toString(), "A question?")
+        var gates = 0
+        check(!intro.publish(fresh, initial) { ++gates == 1 })
+        check(OpheliaOpening.read(fresh, initial.room) == null)
+        check(intro.publish(fresh, initial) { true })
+        check(intro.publish(fresh, initial) { true })
+        check(!intro.copy(text = "Other").publish(fresh, initial) { true })
+        check(OpheliaThread.open(fresh).ids.isEmpty())
+        check(OpheliaOpening.read(fresh, initial.room) == intro)
+        check(OpheliaOpening.read(fresh, java.util.UUID.randomUUID().toString()) == null)
+        check(intro.guidance().contains(intro.text))
+        val sent = initial.begin(fresh, "A reply")
+        check(!intro.publish(fresh, sent) { true })
+        check(OpheliaOpening.read(fresh, initial.room) == intro)
         val root = dir.resolve("legacy")
         val book0 = OpheliaBook.inDirectory(root)
         check(book0.pages().isEmpty())
