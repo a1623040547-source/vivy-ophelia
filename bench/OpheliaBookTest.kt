@@ -6,6 +6,21 @@ import java.nio.file.Files
 fun main() {
     val dir = Files.createTempDirectory("ophelia-test").toFile()
     try {
+        val root = dir.resolve("legacy")
+        check(!OpheliaBook.hasArchive(root))
+        val oldBook = OpheliaBook.inDirectory(root)
+        val saved = oldBook.add("Scene", "A memory")
+        check(OpheliaBook.hasArchive(root))
+        val revised = OpheliaBook.inDirectory(root).revise(saved, "Scene", "New memory")
+        check(OpheliaBook.inDirectory(root).history(revised).map { it.revision } == listOf(2L, 1L))
+        val legacy = root.resolve("ophelia/book.bin")
+        val working = legacy.readBytes()
+        legacy.writeBytes(ByteArray(8))
+        check(OpheliaBook.hasArchive(root) && runCatching { OpheliaBook.inDirectory(root) }.isFailure)
+        check(legacy.readBytes().contentEquals(ByteArray(8)))
+        legacy.writeBytes(working)
+        OpheliaBook.inDirectory(root).withdraw(revised)
+        check(!OpheliaBook.hasArchive(root) && OpheliaBook.inDirectory(root).pages().isEmpty())
         val path = dir.resolve("private/book.bin")
         val book = OpheliaBook.open(path)
         check(book.pages().isEmpty())
@@ -106,6 +121,6 @@ fun main() {
         path.writeBytes(byteArrayOf(0))
         check(runCatching { book.add("no", "") }.exceptionOrNull() is IOException)
         check(path.length() == 1L)
-        println("PASS Ophelia: draft leave/reopen, disk restore, room isolation, erase, admission, stale send, retry identity, interrupted attachment admission, unsent draft, restart, versions, stale edits, isolated projections, purpose checks, revocation, deletion, malformed file")
+        println("PASS Ophelia: archive absent/reopen/repair/delete, draft leave/reopen, disk restore, room isolation, erase, admission, stale send, retry identity, interrupted attachment admission, unsent draft, restart, versions, stale edits, isolated projections, purpose checks, revocation, deletion, malformed file")
     } finally { dir.deleteRecursively() }
 }

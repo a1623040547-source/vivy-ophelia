@@ -17,8 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.luminance
@@ -63,7 +61,7 @@ private fun TransferLabels(names: List<String>) {
 }
 
 @Composable
-internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Unit) {
+internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (() -> Unit)?) {
     fun t(en: String, cn: String) = if (zh) cn else en
     val colors = MaterialTheme.colorScheme
     val accent = if (colors.surface.luminance() > .45f) Color(0xff563184) else Color(0xffD4B9FA)
@@ -182,8 +180,16 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Un
         transfer?.moving(roomId, last.uid, shareId) == true
     val editable = !moving && thread?.pending == "" && !sending && !error && last?.status != "Unsent"
     val canSend = editable && ready && !running && (draft.isNotBlank() || shareId.isNotEmpty()) && draft.length <= 1600
-    Column(Modifier.fillMaxSize().imePadding()) {
+    val archive: @Composable () -> Unit = {
+        if (book != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            TextButton(onClick = book) {
+                Text(t("Saved pages", "已保存的书页"), color = colors.onSurfaceVariant)
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
         if (turns.isEmpty()) {
+            archive()
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (thread != null && !error) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     val art = remember(host) { host.skills.library.installed().firstOrNull { it.id == "ophelia" }?.icon }
@@ -233,6 +239,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Un
                         color = colors.onSurfaceVariant)
                 }
             }
+            if (book != null) item(key = "archive") { archive() }
             if ((thread?.ids?.size ?: 0) > limit) item {
                 TextButton({ limit += 12 }, enabled = !sending) { Text(t("Earlier messages", "更早的消息")) }
             }
@@ -250,33 +257,16 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: () -> Un
         }
         if (draft.length > 1500) Text("${draft.length} / 1600",
             color = if (draft.length > 1600) colors.error else colors.onSurfaceVariant)
-        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp)
             .background(colors.surfaceVariant, RoundedCornerShape(26.dp)).padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (roomId != null) port.AttachmentButton(roomId, zh, editable && ready)
-            IconButton(onClick = book, modifier = Modifier.semantics {
-                contentDescription = t("My pages", "我的书页")
-            }) {
-                Canvas(Modifier.size(22.dp)) {
-                    val w = size.width
-                    val h = size.height
-                    val pages = Path().apply {
-                        moveTo(w * .5f, h * .24f)
-                        quadraticTo(w * .3f, h * .1f, w * .055f, h * .18f)
-                        lineTo(w * .055f, h * .82f)
-                        quadraticTo(w * .3f, h * .74f, w * .5f, h * .88f)
-                        quadraticTo(w * .7f, h * .74f, w * .945f, h * .82f)
-                        lineTo(w * .945f, h * .18f)
-                        quadraticTo(w * .7f, h * .1f, w * .5f, h * .24f)
-                        lineTo(w * .5f, h * .88f)
-                    }
-                    drawPath(pages, accent, style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round))
-                }
-            }
             BasicTextField(draft, { text ->
                 draft = text
                 thread?.edit(text) { host.noBackupFilesDir }
-            }, Modifier.weight(1f).padding(vertical = 12.dp),
+            }, Modifier.weight(1f).padding(vertical = 12.dp).semantics {
+                contentDescription = t("Message Ophelia", "和 Ophelia 聊聊")
+            },
                 enabled = editable, maxLines = 5, textStyle = TextStyle(color = colors.onSurface, fontSize = 16.sp),
                 cursorBrush = SolidColor(accent), decorationBox = { field ->
                     if (draft.isEmpty()) Text(t("Message Ophelia", "和 Ophelia 聊聊"), color = colors.onSurfaceVariant)

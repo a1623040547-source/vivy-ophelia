@@ -46,14 +46,27 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")
 
     @Composable override fun Content(host: Main, port: RoomPort, zh: Boolean) {
-        OpheliaChat(host, port, zh) {
-            host.pages.open(if (zh) "我的书页" else "My pages", scroll = false, privateInput = true) {
-                Page(host, id, zh) {}
-            }
+        var available by remember(host) { mutableStateOf(false) }
+        LaunchedEffect(host) {
+            available = withContext(Dispatchers.IO) { OpheliaBook.hasArchive(host.noBackupFilesDir) }
         }
+        val archive: (() -> Unit)? = if (!available) null else ({
+            host.pages.open(if (zh) "已保存的书页" else "Saved pages", scroll = false, privateInput = true) { page ->
+                Archive(host, zh) {
+                    available = false
+                    if (page.isShowing) page.dismiss()
+                }
+            }
+        })
+        OpheliaChat(host, port, zh, archive)
     }
 
+    // The trial surface has no room lease. Never expose personal records there.
     @Composable override fun Page(host: Main, route: String, zh: Boolean, open: (String) -> Unit) {
+        Text(if (zh) "在应用中打开 Ophelia 即可聊天。" else "Open Ophelia in Applications to chat.")
+    }
+
+    @Composable private fun Archive(host: Main, zh: Boolean, empty: () -> Unit) {
         fun t(en: String, cn: String) = if (zh) cn else en
         val port = remember(host) { host.pages.top }
         val scope = rememberCoroutineScope()
@@ -68,7 +81,6 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
         var reading by remember { mutableStateOf<OpheliaPage?>(null) }
         var earlier by remember { mutableStateOf(emptyList<OpheliaPage>()) }
         var editing by remember { mutableStateOf(false) }
-        var comparison by remember { mutableStateOf(false) }
         var source by remember { mutableStateOf("") }
         var words by remember { mutableStateOf("") }
         var busy by remember { mutableStateOf(false) }
@@ -77,16 +89,14 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
         var deleting by remember { mutableStateOf(false) }
         val page = reading
         val changed = source != page?.situation.orEmpty() || words != page?.observation.orEmpty()
-        fun write() {
-            comparison = page?.isComparison == true
-            source = page?.situation.orEmpty()
-            words = page?.observation.orEmpty()
+        fun edit(entry: OpheliaPage) {
+            source = entry.situation
+            words = entry.observation
             editing = true
             error = ""
         }
         fun leaveEditor() {
             editing = false
-            comparison = false
             source = ""
             words = ""
             error = ""
@@ -109,6 +119,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
             }
             book = file
             pages = entries
+            if (entries.isEmpty()) empty()
         }
         LaunchedEffect(host) { load() }
         val back by rememberUpdatedState<() -> Unit>({
@@ -135,40 +146,29 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
             }
             val button = ButtonDefaults.buttonColors(containerColor = Color(0xff352049), contentColor = Color.White)
             when {
-                editing -> {
+                editing && page != null -> {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        if (comparison) {
-                            ReadingSamples(zh, !busy, words) { words = it }
-                            Spacer(Modifier.height(20.dp))
+                        if (page.isComparison) {
                             PaperField(t("My reading preference", "我的阅读偏好"),
                                 t("In Vivy, I’d prefer…", "在 Vivy 中，我希望……"), words, violet, false, !busy) { words = it }
                             if (words.length > 450) Text("${words.length} / 512", fontSize = 14.sp,
                                 color = if (words.length > 512) colors.error else colors.onSurfaceVariant)
                         } else {
-                            if (page == null && !changed) {
-                                TextButton({ comparison = true }, enabled = !busy, contentPadding = PaddingValues(0.dp)) {
-                                    Text(t("Write about reading layouts", "记录阅读排版偏好"), color = violet)
-                                }
-                            }
-                            PaperField(t("A work, a scene, a line", "作品、场景或原句"),
-                                t("What stayed with you?", "什么让你印象深刻？"), source, violet, true, !busy) { source = it }
+                            PaperField(t("Source", "来源"),
+                                "", source, violet, true, !busy) { source = it }
                             Spacer(Modifier.height(22.dp))
-                            PaperField(t("My thoughts · optional", "我的感受 · 可不写"),
-                                t("What did it bring to mind?", "它让你想起了什么？"), words, violet, false, !busy) { words = it }
+                            PaperField(t("Note", "笔记"),
+                                "", words, violet, false, !busy) { words = it }
                         }
                         Spacer(Modifier.height(20.dp))
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (page == null) t("Private on this device", "仅保存在本机") else t("Earlier versions stay in your book.", "旧版仍可在书中回看。"), Modifier.weight(1f).padding(end = 10.dp),
+                        Text(t("Earlier versions stay available.", "旧版本仍可查看。"), Modifier.weight(1f).padding(end = 10.dp),
                             color = colors.onSurfaceVariant, fontSize = 14.sp)
                         Button(onClick = {
                             perform(t("Couldn’t save. Your draft is still here.", "保存失败，草稿仍在。")) {
                                 val saved = withContext(Dispatchers.IO) {
-                                    when {
-                                        page != null -> bookNow.revise(page, source, words)
-                                        comparison -> bookNow.addComparison(words)
-                                        else -> bookNow.add(source, words)
-                                    }
+                                    bookNow.revise(page, source, words)
                                 }
                                 pages = listOf(saved) + pages.filterNot { it.id == saved.id }
                                 reading = saved
@@ -178,8 +178,8 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                             }
                         }, enabled = !busy && changed && (source.isNotBlank() || words.isNotBlank()) &&
                             source.length <= 8000 && words.length <= 8000 &&
-                            (!comparison || (words.isNotBlank() && words.length <= 512)), colors = button) {
-                            Text(if (page == null) t("Save page", "保存") else t("Save revision", "保存修订"))
+                            (!page.isComparison || (words.isNotBlank() && words.length <= 512)), colors = button) {
+                            Text(t("Save changes", "保存修改"))
                         }
                     }
                 }
@@ -189,7 +189,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(date.format(Date(page.updatedAt)), Modifier.weight(1f), fontSize = 14.sp,
                                     color = colors.onSurfaceVariant)
-                                TextButton(onClick = { write() }, enabled = !busy) {
+                                TextButton(onClick = { edit(page) }, enabled = !busy) {
                                     Text(t("Edit", "修订"), color = violet)
                                 }
                                 IconButton(onClick = { deleting = true }, enabled = !busy,
@@ -219,21 +219,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                         }
                     }
                 }
-                pages.isEmpty() -> {
-                    Column(Modifier.fillMaxWidth().padding(top = 36.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        Button(onClick = { write() }, colors = button, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
-                            Text(t("Write the first page", "写下第一页"), fontSize = 16.sp)
-                        }
-                        Text(t("Private on this device", "仅保存在本机"), Modifier.padding(top = 4.dp),
-                            color = colors.onSurfaceVariant, fontSize = 14.sp)
-                    }
-                }
                 else -> {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.weight(1f))
-                        Button(onClick = { write() }, colors = button) { Text(t("New page", "新一页")) }
-                    }
                     LazyColumn(Modifier.fillMaxWidth().weight(1f), state = index) {
                         items(pages, key = { it.id }) { entry ->
                             Column(Modifier.fillMaxWidth().clickable { reading = entry }.padding(vertical = 18.dp)) {
@@ -265,6 +251,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                 perform(t("Couldn’t delete the page.", "删除失败。")) {
                     withContext(Dispatchers.IO) { bookNow.withdraw(page) }
                     pages = pages.filterNot { it.id == page.id }
+                    if (pages.isEmpty()) empty()
                     reading = null
                     earlier = emptyList()
                 }

@@ -15,6 +15,22 @@ internal class OpheliaPage internal constructor(
 internal class OpheliaBook private constructor(private val file: File) {
     companion object {
         fun inDirectory(root: File) = open(File(root.canonicalFile, "ophelia/book.bin"))
+        // An absent book and a valid empty book have no navigation destination.
+        // Keep unreadable archives reachable for a retry. Never load the journal into chat.
+        fun hasArchive(root: File): Boolean = synchronized(lock) {
+            try {
+                val file = File(root.canonicalFile, "ophelia/book.bin")
+                if (Files.isSymbolicLink(file.parentFile.toPath()) || Files.isSymbolicLink(file.toPath())) return true
+                if (Files.notExists(file.toPath())) return false
+                if (!file.isFile || file.length() != 8L) return true
+                DataInputStream(file.inputStream()).use {
+                    val format = it.readInt()
+                    (format != MAGIC && format != MAGIC + 1) || it.readInt() != 0
+                }
+            } catch (_: IOException) { true }
+            catch (_: SecurityException) { true }
+        }
+
         private const val MAGIC = 0x4f504801
         private const val MAX = 16L * 1024 * 1024
         private const val LIMIT = 32000
