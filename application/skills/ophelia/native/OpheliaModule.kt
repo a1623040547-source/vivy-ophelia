@@ -51,14 +51,19 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
         val saving = remember(host) { mutableStateMapOf<String, Boolean>() }
         LaunchedEffect(host) {
             val index = withContext(Dispatchers.IO) {
-                try { OpheliaBook.inDirectory(host.noBackupFilesDir).pages().map { it.id }.toSet() }
+                try { OpheliaBook.index(host.noBackupFilesDir) }
                 catch (_: Exception) { emptySet() } // The book itself reports failures and offers retry.
             }
             kept = kept + index
         }
-        fun open(id: String?) {
+        fun open(id: String?, quote: (OpheliaPage) -> Unit) {
             host.pages.open(if (zh) "我的书" else "My book", scroll = false, privateInput = true) { page ->
-                Archive(host, zh, id, { kept = it }, { if (page.isShowing) page.dismiss() })
+                Archive(host, zh, id, { kept = it }, { entry ->
+                    if (page.isShowing && port.current()) {
+                        quote(entry)
+                        page.dismiss()
+                    }
+                }, { if (page.isShowing) page.dismiss() })
             }
         }
         OpheliaChat(host, port, zh, ::open, kept) { room, uid, question, answer ->
@@ -86,7 +91,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
         Text(if (zh) "在应用中打开 Ophelia 即可聊天。" else "Open Ophelia in Applications to chat.")
     }
 
-    @Composable private fun Archive(host: Main, zh: Boolean, selected: String?, onPages: (Set<String>) -> Unit, close: () -> Unit) {
+    @Composable private fun Archive(host: Main, zh: Boolean, selected: String?, onPages: (Set<String>) -> Unit, quote: (OpheliaPage) -> Unit, close: () -> Unit) {
         fun t(en: String, cn: String) = if (zh) cn else en
         val port = remember(host) { host.pages.top }
         val scope = rememberCoroutineScope()
@@ -220,6 +225,9 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                                 }
                             }
                             Passage(page, violet, zh)
+                            OutlinedButton(onClick = { quote(page) }, enabled = !busy) {
+                                Text(t("Quote in chat", "在对话中引用"))
+                            }
                             if (page.isComparison) ReadingAccess(bookNow, page, zh, violet, !busy)
                             if (page.revision > 1) {
                                 HorizontalDivider()

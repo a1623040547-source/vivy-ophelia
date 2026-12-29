@@ -17,7 +17,8 @@ internal data class OpheliaTransfer(val room: String, val uid: String, val revis
 
 /** Core owns the actual conversation. Keep only references and a pending admission. */
 internal data class OpheliaThread(val room: String, val ids: List<String>, val pending: String = "",
-                                  val pendingShare: String = "") {
+                                  val pendingShare: String = "", val pendingQuote: Boolean = false) {
+    init { require(!pendingQuote || pending.isNotBlank()) }
     init {
         if (pendingShare.isNotEmpty())
             require(pending.isNotBlank() && UUID.fromString(pendingShare).toString() == pendingShare)
@@ -75,9 +76,9 @@ internal data class OpheliaThread(val room: String, val ids: List<String>, val p
         Unit
     }
 
-    fun begin(root: File, text: String, shareId: String = ""): OpheliaThread {
+    fun begin(root: File, text: String, shareId: String = "", quoted: Boolean = false): OpheliaThread {
         require(pending.isEmpty() && text.isNotBlank() && text.length <= 1600)
-        return replace(root, copy(ids = ids + UUID.randomUUID().toString(), pending = text, pendingShare = shareId)).also {
+        return replace(root, copy(ids = ids + UUID.randomUUID().toString(), pending = text, pendingShare = shareId, pendingQuote = quoted)).also {
             edit(root, "")
             flush(root)
         }
@@ -85,12 +86,12 @@ internal data class OpheliaThread(val room: String, val ids: List<String>, val p
 
     fun accept(root: File, uid: String, goal: String): OpheliaThread {
         require(ids.last() == uid && goal == pending && pending.isNotBlank())
-        return replace(root, copy(pending = "", pendingShare = ""))
+        return replace(root, copy(pending = "", pendingShare = "", pendingQuote = false))
     }
 
     fun unsend(root: File, uid: String): OpheliaThread {
         require(ids.last() == uid && pending.isNotBlank())
-        return replace(root, copy(ids = ids.dropLast(1), pending = "", pendingShare = "")).also {
+        return replace(root, copy(ids = ids.dropLast(1), pending = "", pendingShare = "", pendingQuote = false)).also {
             it.edit(root, pending)
             it.flush(root)
         }
@@ -122,7 +123,8 @@ internal data class OpheliaThread(val room: String, val ids: List<String>, val p
                     out.writeInt(next.ids.size)
                     next.ids.forEach(out::writeUTF)
                     out.writeUTF(next.pending)
-                    if (next.pendingShare.isNotEmpty()) out.writeUTF(next.pendingShare)
+                    if (next.pendingShare.isNotEmpty() || next.pendingQuote) out.writeUTF(next.pendingShare)
+                    if (next.pendingQuote) out.writeBoolean(true)
                     out.flush()
                     stream.fd.sync()
                 }
@@ -145,10 +147,15 @@ internal data class OpheliaThread(val room: String, val ids: List<String>, val p
                 input.mark(1)
                 val share = if (input.read() == -1) "" else {
                     input.reset()
-                    uid()
+                    input.readUTF()
+                }
+                val quoted = when (input.read()) {
+                    -1 -> false
+                    1 -> true
+                    else -> throw java.io.IOException("Invalid pending quote")
                 }
                 check(pending.length <= 1600 && (pending.isEmpty() || count > 0) && input.read() == -1)
-                OpheliaThread(room, refs, pending, share)
+                OpheliaThread(room, refs, pending, share, quoted)
             }
         }
     }
@@ -160,12 +167,13 @@ internal data class OpheliaLine(val id: String, val text: String)
 
 internal fun opheliaLines(job: String, earlier: List<OpheliaLine>, parts: List<OpheliaLine>,
                           finalText: String): List<OpheliaLine> {
+    if (earlier.lastOrNull()?.id == "$job/final") return earlier
     val lines = linkedMapOf<String, OpheliaLine>()
     for (item in earlier + parts) {
         if (item.id.startsWith("$job/comment:") && item.text.isNotBlank())
             lines.putIfAbsent(item.id, item)
     }
-    val final = earlier.firstOrNull { it.id == "$job/final" } ?: OpheliaLine("$job/final", finalText)
+    val final = OpheliaLine("$job/final", finalText)
     if (final.text.isNotBlank() && final.text != lines.values.lastOrNull()?.text) lines[final.id] = final
     return lines.values.toList()
 }

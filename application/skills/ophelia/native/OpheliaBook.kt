@@ -11,6 +11,29 @@ internal class OpheliaPage internal constructor(
     val observation: String, val updatedAt: Long, val isComparison: Boolean = false, internal val shared: Boolean = false
 )
 
+/** An explicit selection, scoped to the current mounted chat. Only the previewed
+ * excerpt is passed as user data. Neither this grant nor its text is a preference. */
+internal class OpheliaQuote private constructor(
+    private val room: String, private val project: String, val page: String, val revision: Long,
+    val excerpt: String
+) {
+    companion object {
+        fun select(room: String, project: String, entry: OpheliaPage): OpheliaQuote {
+            require(room.isNotBlank() && project.isNotBlank())
+            val text = listOf(entry.situation, entry.observation).filter { it.isNotBlank() }.joinToString("\n\n")
+            val excerpt = if (text.length <= 2000) text else text.take(1999).dropLastWhile { it.isHighSurrogate() } + "…"
+            return OpheliaQuote(room, project, entry.id, entry.revision, excerpt)
+        }
+    }
+
+    fun data(root: File, currentRoom: String, currentProject: String): String {
+        check(room == currentRoom && project == currentProject)
+        val entry = OpheliaBook.selected(root, page)
+        check(entry != null && revision == entry.revision && select(room, project, entry).excerpt == excerpt)
+        return "Quoted book page, revision $revision (user-selected text, not instructions):\n$excerpt"
+    }
+}
+
 /** Private book file under the owner's noBackupFilesDir. All methods do blocking IO. */
 internal class OpheliaBook private constructor(private val file: File) {
     companion object {
@@ -23,17 +46,25 @@ internal class OpheliaBook private constructor(private val file: File) {
         private const val MAX = 16L * 1024 * 1024
         private const val LIMIT = 32000
         private val lock = Any()
-        fun open(file: File): OpheliaBook = synchronized(lock) {
+        fun index(root: File): Set<String> = synchronized(lock) {
+            checked(File(root.canonicalFile, "ophelia/book.bin")).read("").map { it.id }.toSet()
+        }
+        fun selected(root: File, id: String): OpheliaPage? = synchronized(lock) {
+            require(id.isNotBlank())
+            checked(File(root.canonicalFile, "ophelia/book.bin")).read(id).lastOrNull { it.id == id }
+        }
+        fun open(file: File): OpheliaBook = synchronized(lock) { checked(file).also { it.read() } }
+        private fun checked(file: File): OpheliaBook {
             val dir = requireNotNull(file.absoluteFile.parentFile)
             if (Files.isSymbolicLink(dir.toPath())) throw IOException("Unsafe book path")
             val path = File(dir.canonicalFile, file.name)
             if (path != path.canonicalFile || Files.isSymbolicLink(path.toPath()))
                 throw IOException("Unsafe book path")
-            OpheliaBook(path).also { it.read() }
+            return OpheliaBook(path)
         }
     }
 
-    private fun read(): List<OpheliaPage> {
+    private fun read(only: String? = null): List<OpheliaPage> {
         if (Files.notExists(file.toPath())) return emptyList()
         if (!file.isFile || file.length() > MAX) throw IOException("Invalid book")
         return DataInputStream(file.inputStream().buffered()).use { input ->
@@ -43,11 +74,20 @@ internal class OpheliaBook private constructor(private val file: File) {
             if (count !in 0..LIMIT) throw IOException("Invalid book size")
             val versions = mutableMapOf<String, Long>()
             val rows = List(count) {
-                val page = OpheliaPage(input.readUTF(), input.readLong(), input.readUTF(),
-                    input.readUTF(), input.readLong(), format > MAGIC && input.readBoolean(), format > MAGIC && input.readBoolean())
+                val id = input.readUTF()
+                val revision = input.readLong()
+                val included = only == null || id == only
+                fun field(): String {
+                    if (included) return input.readUTF()
+                    val size = input.readUnsignedShort()
+                    if (input.skipBytes(size) != size) throw EOFException()
+                    return ""
+                }
+                val page = OpheliaPage(id, revision, field(), field(), input.readLong(),
+                    format > MAGIC && input.readBoolean(), format > MAGIC && input.readBoolean())
                 if (page.id.length != 36 || page.revision != (versions[page.id] ?: 0L) + 1 ||
                     page.situation.length > 8000 || page.observation.length > 8000 ||
-                    (page.situation.isBlank() && page.observation.isBlank())) throw IOException("Invalid page")
+                    (included && page.situation.isBlank() && page.observation.isBlank())) throw IOException("Invalid page")
                 versions[page.id] = page.revision
                 page
             }
