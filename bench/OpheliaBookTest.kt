@@ -6,6 +6,7 @@ import java.nio.file.Files
 fun main() {
     val dir = Files.createTempDirectory("ophelia-test").toFile()
     try {
+        testShelf(dir)
         val fresh = dir.resolve("opening").also { it.mkdirs() }
         val initial = OpheliaThread.open(fresh)
         val intro = OpheliaOpening(java.util.UUID.randomUUID().toString(), "A question?")
@@ -207,4 +208,50 @@ fun main() {
         check(path.length() == 1L)
         println("PASS Ophelia: explicit quote scope/version/deletion/limits/failed admission, immutable reply parts, bookmark replay, corrections, archive absent/reopen/repair/delete, draft leave/reopen, disk restore, room isolation, erase, admission, stale send, retry identity, interrupted attachment admission, unsent draft, restart, versions, stale edits, isolated projections, purpose checks, revocation, deletion, malformed file")
     } finally { dir.deleteRecursively() }
+}
+
+private fun testShelf(root: java.io.File) {
+    fun uid() = java.util.UUID.randomUUID().toString()
+    val room = uid()
+    fun open(id: String = room, project: String = "p") = OpheliaShelf(root, id, project)
+    val shelf = open()
+    val history = listOf("Morning walks", "Early trains", "Long walks", "Pine trails",
+        "A forest path", "Sky above the trees", "Walking at sea", "The ocean").map { OpheliaEvidence(uid(), uid(), it) }
+    fun chapter(plan: OpheliaShelf.Plan, title: String) =
+        shelf.append(plan,title,"Heading","Prose",plan.passages.take(2).mapIndexed { index, row -> index to row.quote })
+    check(shelf.acquire() && !open().acquire())
+    shelf.release()
+    check(!shelf.automatic() && shelf.plan(history,true) == null)
+    check(shelf.plan(history.take(1)) == null && shelf.plan(listOf(history[0],history[0])) == null)
+    shelf.automatic(true, history.take(2).map { it.sourceUid })
+    check(open().automatic() && shelf.plan(history.take(3),true) == null)
+    val a = checkNotNull(shelf.plan(history.take(4),true))
+    check(a.passages == history.subList(2,4))
+    check(open().plan(history.take(4),true) == null)
+    check(runCatching { shelf.append(a,"Test","Trial","Unproven",listOf(0 to "Never",1 to "Pine")) }.isFailure)
+    check(shelf.books().isEmpty())
+    chapter(a,"Walking")
+    val one = open().books().single()
+    check(one.revision == 1L && one.sources.size == 2 && one.text.startsWith("## Heading"))
+    check(open(project="other").books().isEmpty() && open(uid()).books().isEmpty())
+    val next = checkNotNull(shelf.plan(history.take(6),true))
+    chapter(next, "Walking")
+    val two = open().books().single()
+    check(two.revision == 2L && two.sources.size == 4 && two.id == one.id)
+    check(runCatching { shelf.change(one,null) }.isFailure)
+    shelf.change(two,"My correction")
+    val corrected = open().books().single()
+    check(corrected.text == "My correction" && corrected.corrected)
+    val other = checkNotNull(shelf.plan(history.takeLast(2),true))
+    check(other.titles.isEmpty())
+    chapter(other,"Ocean")
+    check(shelf.books().size == 2)
+    shelf.change(corrected,null)
+    check(open().books().single().title == "Ocean")
+    check(open().plan(history.subList(2,6)) == null)
+    val inFlight = checkNotNull(shelf.plan(history.take(2)))
+    shelf.automatic(false, emptyList())
+    check(!open().automatic() && !shelf.valid(inFlight))
+    check(runCatching { chapter(inFlight,"Rejected") }.isFailure)
+    println("PASS private volumes: opt-in, scope, exact citations, cold retry, chapters, themes, correction, denial, revocation")
 }
