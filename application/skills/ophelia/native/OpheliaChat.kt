@@ -105,6 +105,27 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
     var failedBefore by remember(port) { mutableStateOf<String?>(null) }
 
     val roomId = thread?.room
+    // Only remember an opaque anchor. Never page through the full archive at startup.
+    LaunchedEffect(port, roomId, projectKey) {
+        val room = roomId ?: return@LaunchedEffect
+        val prefs = host.getSharedPreferences("ophelia_reading", 0)
+        val key = "$room/$projectKey"
+        val previous = prefs.getString(key, null)
+        val index = turns.indexOfFirst { it.uid == previous }
+        if (index >= 0 && !list.isScrollInProgress) {
+            list.requestScrollToItem(index, prefs.getInt("$key/offset", 0).coerceAtLeast(0))
+        }
+        var moved = false
+        snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
+            if (scrolling) moved = true
+            else if (moved) {
+                moved = false
+                val anchor = turns.getOrNull(list.firstVisibleItemIndex) ?: return@collect
+                prefs.edit().putString(key, anchor.uid)
+                    .putInt("$key/offset", list.firstVisibleItemScrollOffset).apply()
+            }
+        }
+    }
     val writer = remember(port, roomId, projectKey) {
         roomId?.let { OpheliaWriter(host, port, it, scope) }
     }
@@ -330,6 +351,8 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                     quote = null
                     draft = ""
                     turns.add(0, Exchange(uid, goal, "Running", "", "", cited = selected?.label(zh) ?: document?.ref?.kind?.substringAfter(" · ").orEmpty()))
+                    host.getSharedPreferences("ophelia_reading", 0).edit()
+                        .remove("${next.room}/$projectKey").remove("${next.room}/$projectKey/offset").apply()
                     list.scrollToItem(0)
                 }
                 val accepted = retry?.status == "Unsent" && port.agentTurn(next.room, uid) != null
