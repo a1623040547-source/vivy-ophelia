@@ -1,4 +1,16 @@
-const choices=get('sources').querySelectorAll('[data-action=preview]')
+const field=get('sources').querySelector('input')
+function query(text){
+ field.value=text;field.dispatchEvent(new Event('input'))
+ return get('sources').querySelectorAll('[data-action=preview]')
+}
+check(!query('  ').length&&!query('out of practice').length,'no suggested or assistant-only content')
+check(get('compose').querySelector('button.solid').disabled,'no save with blank body')
+const body=get('compose').querySelector('textarea')
+body.value='I prefer the long walk.';body.dispatchEvent(new Event('input'))
+get('compose').querySelector('button.solid').click()
+check(get('written').querySelector('p').textContent===body.value&&!get('written').querySelector('[data-action=confirm]'),'ordinary note stays separate')
+const choices=query('e')
+check(choices.length===2&&!get('sources').textContent.includes('out of practice'),'only user text displayed')
 for(const n of [0,1,0]){
  choices[n].click()
  const rich=()=>get('preview').querySelector('#answer strong')?.textContent
@@ -6,7 +18,7 @@ for(const n of [0,1,0]){
  get('preview').querySelector('[data-action=save]').click()
  const saved=get('saved').querySelector('blockquote')
  check(saved.innerHTML===get('preview').querySelector('#answer').innerHTML,'saved rich content '+n)
- check(saved.textContent===choices[n].querySelector('small').textContent,'saved identity '+n)
+ check(saved.textContent===choices[n].source[1].replace(/<[^>]*>/g,''),'saved identity '+n)
  if(!n)check(saved.querySelector('strong')?.textContent==='out of practice','saved emphasis')
 }
 choices[1].click()
@@ -19,3 +31,48 @@ for(const id of ['waiting','installing','checking','cancelled','installFailed','
  check((id==='verified')===s.textContent.includes('checks passed'),id+' evidence')
  check(s.querySelector('[role=status]').getBoundingClientRect().bottom<=s.querySelector('.draft').getBoundingClientRect().top,id+' draft clear')
 }
+check(!document.querySelector('[data-action=preference],[data-action=write],input[type=radio]'),'no forced preference form')
+get('shelf').querySelector('[data-action=private]').click()
+check(location.hash==='#archive','bookshelf with prior data')
+get('archive').querySelector('[data-action=legacy]').click()
+get('legacy').querySelector('[data-action=consent]').click()
+check(get('consent').querySelector('blockquote').textContent===get('legacy').querySelector('blockquote').textContent,'only scoped words')
+get('consent').querySelector('[data-action=share]').click()
+check(!!get('archive').querySelector('[data-action=shared]'),'shared after consent')
+get('shared').querySelector('[data-action=revoke]').click()
+check(!!get('archive').querySelector('[data-action=legacy]'),'revoked')
+const navTo=(s,a)=>get(s).querySelector('[data-action="'+a+'"]').click()
+const backFrom=s=>get(s).querySelector('header button').click()
+for(const id of ['shelf','empty']){
+ navTo(id,'private')
+ navTo('archive','sources')
+ check(!get('matches')&&!document.querySelector('#matches button'),'no recommendations')
+ navTo('sources','browse')
+ check(document.querySelectorAll('#matches button').length===2,'browse without a search')
+ backFrom('sources')
+ check(location.hash==='#archive','picker returns to list')
+ const records=get('archive').querySelectorAll('.record')
+ check(records.length===3,'one handwritten and two distinct exchanges')
+ for(const r of records){
+   r.click()
+   const view=location.hash.slice(1)
+   check(get(view).querySelector(view==='written'?'p':'h2').textContent===r.textContent,'record identity')
+   backFrom(view)
+   check(location.hash==='#archive','detail returns to list')
+ }
+ backFrom('archive')
+ check(location.hash==='#'+id,'return to original shelf')
+}
+const bubble=get('conversation').querySelector('.bubble')
+check(!get('conversation').querySelector('[data-action=copy]').getClientRects().length,'no persistent copy')
+bubble.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
+check(hit(get('conversation').querySelector('[data-action=copy]')),'context copy')
+check(hit(get('conversation').querySelector('[data-action=select]')),'select')
+bubble.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+check(!get('conversation').querySelector('[data-action=copy]').getClientRects().length,'dismiss copy')
+for(const id of ['unknown','offline','stopped']){
+ const s=get(id)
+ check(!!s.querySelector('.mine')&&!!s.querySelector('.receipt')&&!s.querySelector('[data-action=save]'),id+' retains message')
+}
+check(!get('noHistory').querySelector('[data-action=sources]'),'no empty picker')
+check(!get('access').querySelector('[data-action=share]'),'no sharing on unknown access')

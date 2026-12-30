@@ -9,10 +9,11 @@ article{padding:12px 22px 40px}.center{text-align:center;padding:12px 0 32px}.ce
 #conversation article{padding:10px 14px 30px}.mine{width:fit-content;margin:12px 0 16px auto;max-width:86%;background:#f0edf1;border-radius:20px;padding:10px 14px}
 .reply{display:flex;align-items:flex-start;margin-bottom:16px;gap:7px}.reply:before{content:"";width:30px;height:30px;flex:none;border-radius:50%;background:radial-gradient(circle at 58% 36%,#302137 32%,transparent 34%),radial-gradient(circle at 49% 48%,#eadbff 40%,#302137 42%)}
 .bubble{min-width:0;user-select:text;-webkit-user-select:text;white-space:pre-wrap;background:#f6f2f8;border-radius:4px 18px 18px;padding:12px 14px;line-height:1.52}
-.copy{align-self:flex-end;position:relative;margin-left:-7px;flex:none;width:48px;height:48px;color:#624d72;user-select:none}.copy svg{width:19px;height:19px}
-.copy output:not(:empty){position:absolute;right:2px;bottom:45px;background:#302137;color:#fff;padding:7px 10px;border-radius:10px;font-size:14px;width:max-content;max-width:208px;pointer-events:none}
+.reply{position:relative}.menu{position:absolute;bottom:calc(100% - 8px);left:30px;background:#37253f;box-shadow:0 3px 12px #25113233;border-radius:14px;display:flex;max-width:calc(100% - 30px);z-index:1}.menu button{color:#fff;font-size:14px;gap:4px}.menu button+button{border-left:1px solid #fff3}.menu[hidden]{display:none}.reply output{position:absolute;right:8px;bottom:0;background:#37253f;color:white;border-radius:8px}.reply output:not(:empty){padding:5px 8px}
 .draft{min-height:48px;display:flex;align-items:center;padding:10px 16px;color:#655d69;background:#f3f1f4;border-radius:25px}
-.receipt{margin:10px 0 24px 37px;padding-left:12px;border-left:2px solid #937da3;line-height:1.5;color:#533b60;font-size:15px}.receipt-room{display:flex;flex-direction:column}.receipt-room article{padding:10px 14px;flex:1;display:flex;flex-direction:column;justify-content:flex-end}</style>
+.receipt{margin:10px 0 24px 37px;padding-left:12px;border-left:2px solid #937da3;line-height:1.5;color:#533b60;font-size:15px}.receipt-room{display:flex;flex-direction:column}.receipt-room article{padding:10px 14px;flex:1;display:flex;flex-direction:column;justify-content:flex-end}input{display:block;width:100%;background:#fbf9fc;border:1px solid #b8abbf;min-height:50px;border-radius:12px;font:inherit;color:inherit;padding:10px;margin:8px 0 18px}
+#compose .solid,#correct .solid,#consent .solid,#preview .solid{width:100%;margin:18px 0 0}
+</style>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
 <symbol id="back" viewBox="0 0 24 24"><path d="M20 12H4m8-8-8 8 8 8"/></symbol>
 <symbol id="next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
@@ -40,24 +41,26 @@ article{padding:12px 22px 40px}.center{text-align:center;padding:12px 0 32px}.ce
 <button class="book" data-action="read"><span class="cover">An Hour<br>of My Own<svg viewBox="0 0 120 90"><use href="#moon"/></svg></span>An Hour of My Own<small>3 chapters</small></button>
 <button class="book" data-action="read"><span class="cover sand">The Quiet<br>Way Home<svg viewBox="0 0 120 90"><use href="#waves"/></svg></span>The Quiet Way Home<small>2 chapters</small></button></div><div class="link"></div></article></section>
 <section data-screen="private" id="private"><article>
-<div class="center"><svg style="width:54px;height:54px;stroke-width:1;margin-top:32px"><use href="#notes"/></svg><h2>What would you keep?</h2><p>Choose an exchange or write a preference. Only you can see it until you share it.</p>
-<button class="solid" data-action="sources">Choose from chat</button><button data-action="write">Write a preference</button></div>
+<div class="center"><svg style="width:54px;height:54px;stroke-width:1;margin-top:32px"><use href="#notes"/></svg><h2>Keep a thought</h2><p>A private space for your own words and passages you choose.</p>
+<button class="solid" data-action="compose">Write a note</button></div>
+<button class="row" data-action="sources"><span>Find a conversation<small>Search your own messages</small></span></button>
 </article></section>
 <section data-screen="sources" id="sources"><article>
-<h2>Choose an exchange</h2><p>Preview before saving. Nothing here is in your notes yet.</p>
-<button class="row" data-action="preview"><span>What does “a little rusty” mean?<small>It means you’re <strong>out of practice</strong>.</small></span></button>
-<button class="row" data-action="preview"><span>I think better before the day fills up.<small>What would you like to keep that hour for?</small></span></button>
+<h2>Find a conversation</h2><label>Words you wrote<input type="search" maxlength="120" placeholder="Search recent messages"></label>
+<p role="status">Only your words are searched. Choose a message to see the reply.</p>
+<button class="row" data-action="browse"><span>Browse my messages</span></button><div id="matches"></div>
 </article></section>
 <section data-screen="preview" id="preview"><article>
-<small>From chat · Not saved</small><h2 id="question">What does “a little rusty” mean?</h2>
-<blockquote id="answer">It means you’re <strong>out of practice</strong>.</blockquote><button class="solid" data-action="save">Save privately</button><button data-action="sources">Choose another</button>
+<small>Your message</small><h2 id="question">What does “a little rusty” mean?</h2>
+<small>Ophelia’s reply</small><blockquote id="answer">It means you’re <strong>out of practice</strong>.</blockquote><button class="solid" data-action="save">Save privately</button>
 </article></section>
 <section data-screen="saved" id="saved"><article>
 <small>Private · From chat</small><h2>I think better before the day fills up.</h2><blockquote>What would you like to keep that hour for?</blockquote>
 <button class="row" data-action="quote"><span>Quote in chat</span></button>
-<button class="row" data-action="preference"><span>Add preference<small>Describe what you want in your own words.</small></span></button>
 </article></section>
-<section data-screen="preference" id="preference"><article><h2>In your own words</h2><label>Reading preference<textarea maxlength="512" placeholder="I prefer…"></textarea></label><p>Saving this won’t share the original exchange.</p><button class="solid" disabled data-action="confirm">Save privately</button></article></section>
+<section data-screen="legacy" id="legacy"><article><small>Previously confirmed · Reading layout</small><blockquote>I like the illustration to come before the caption.</blockquote>
+<button class="row" data-action="correct"><span>Correct text</span></button>
+<button class="row" data-action="consent"><span>Matsumoto<small>Private · Review before sharing</small></span></button></article></section>
 <section data-screen="conversation" id="conversation"><article>
 <div class="mine">What was that line again?</div>
 <div class="reply"><div class="bubble">“I can leave a little room.”</div></div>
@@ -98,18 +101,53 @@ article{padding:12px 22px 40px}.center{text-align:center;padding:12px 0 32px}.ce
 <div class="mine">Please install the update.</div>
 <div class="receipt" role="status">Vivy 1204 installed. Startup checks passed.</div>
 <div class="draft">Message Ophelia</div>
-</article></section></main>
+</article></section><section data-screen="compose" id="compose"><article>
+
+<label>Note<textarea rows="6" maxlength="8000" placeholder="In your own words"></textarea></label>
+<small>Only you can see this note.</small><button class="solid" data-action="saveNote" disabled>Save privately</button></article></section>
+<section data-screen="written" id="written"><article><small>Private note</small><p>I took the long way to see the last light on the river.</p><button class="row" data-action="compose"><span>Edit note</span></button></article></section>
+<section data-screen="archive" id="archive"><article>
+<button class="row" data-action="compose"><span>Write a note</span></button>
+<button class="row" data-action="sources"><span>Find a conversation</span></button>
+<button class="row" data-action="written"><span>I took the long way to see the last light on the river.<small>Private note · Today</small></span></button>
+<button class="row" data-action="legacy"><span>Reading layout<small>Previously confirmed · May 8</small></span></button>
+</article></section>
+<section data-screen="correct" id="correct"><article>
+<small>Reading layout</small><label>Correct text<textarea maxlength="512">I like the illustration to come before the caption.</textarea></label><p>Editing ends future access. The original exchange stays private.</p><button class="solid" data-action="update" disabled>Save changes</button></article></section>
+<section data-screen="consent" id="consent"><article><h2>Share with Matsumoto?</h2><small>Vivy · Reading layout only</small><blockquote>I like the illustration to come before the caption.</blockquote><p>Only these words will be shared. This replaces the previous shared note. Revoking stops future reads, but cannot recall earlier requests.</p><button class="solid" data-action="share">Share preference</button><button class="row" data-action="legacy"><span>Cancel</span></button></article></section>
+<section data-screen="shared" id="shared"><article><small>Reading layout</small><blockquote>I like the illustration to come before the caption.</blockquote><button class="row" data-action="correct"><span>Correct text</span></button><button class="row" data-action="revoke"><span>Revoke access<small>Matsumoto · Vivy · Reading layout</small></span></button></article></section>
+<section id="opening" data-screen="opening"><article><div class="receipt" role="status">Opening notes…</div></article></section>
+<section id="noHistory" data-screen="noHistory"><article><div class="center"><h2>Keep a thought</h2><p>Your words stay private.</p><button class="solid" data-action="compose">Write a note</button></div></article></section>
+<section id="offline" data-screen="offline" class="receipt-room"><article><div class="mine">What about the last page?</div><div class="receipt" role="status">Connection lost.<button class="row" data-action="dismiss"><span>Check reply status</span></button></div><div class="draft">Message Ophelia</div></article></section>
+<section id="unknown" data-screen="unknown" class="receipt-room"><article><div class="mine">What about the last page?</div><div class="receipt" role="status">Reply status unknown.<button class="row" data-action="dismiss"><span>Check reply status</span></button></div><div class="draft">Message Ophelia</div></article></section>
+<section id="access" data-screen="access"><article><blockquote>I like the illustration to come before the caption.</blockquote><button class="row" data-action="dismiss"><span>Matsumoto<small>Couldn’t verify access. Check again.</small></span></button></article></section>
+<section id="noteFailed" data-screen="noteFailed"><article><label>Note<textarea rows="5">It took a moment for the path to appear.</textarea></label><p role="status">Couldn’t save. Your draft is here.</p><button class="solid" style="width:100%" data-action="dismiss">Save privately</button></article></section>
+<section id="stopped" data-screen="stopped" class="receipt-room"><article><div class="mine">What about the last page?</div><div class="receipt" role="status">Reply stopped</div><div class="draft">Message Ophelia</div></article></section>
+</main>
 <footer>Design preview · Synthetic examples only. Chat, reading and model actions stop at the handoff. Reload to reset.</footer>
 <script type="application/json" id="spec">
-{"version":"1.1.0","pages":[
+{"version":"1.2.0","pages":[
+{"id": "opening", "state": "Opening notes", "components": ["Context", "Scoped status"], "interactions": ["Return", "Retain current content"], "constraints": ["Do not infer success, retry an external action or elevate access"], "checks": ["No automatic replay", "Keep draft or existing message"]},
+{"id": "noHistory", "state": "No chat history", "components": ["Context", "Scoped status"], "interactions": ["Return", "Retain current content"], "constraints": ["Do not infer success, retry an external action or elevate access"], "checks": ["No automatic replay", "Keep draft or existing message"]},
+{"id": "offline", "state": "Offline", "components": ["Context", "Scoped status"], "interactions": ["Return", "Retain current content"], "constraints": ["Do not infer success, retry an external action or elevate access"], "checks": ["No automatic replay", "Keep draft or existing message"]},
+{"id": "unknown", "state": "Unknown result", "components": ["Context", "Scoped status"], "interactions": ["Return", "Retain current content"], "constraints": ["Do not infer success, retry an external action or elevate access"], "checks": ["No automatic replay", "Keep draft or existing message"]},
+{"id": "access", "state": "Access check failed", "components": ["Context", "Scoped status"], "interactions": ["Return", "Retain current content"], "constraints": ["Do not infer success, retry an external action or elevate access"], "checks": ["No automatic replay", "Keep draft or existing message"]},
+{"id": "noteFailed", "state": "Save failed", "components": ["Context", "Scoped status"], "interactions": ["Return", "Retain current content"], "constraints": ["Do not infer success, retry an external action or elevate access"], "checks": ["No automatic replay", "Keep draft or existing message"]},
+{"id": "stopped", "state": "Reply cancelled", "components": ["Context", "Scoped status"], "interactions": ["Return", "Retain current content"], "constraints": ["Do not infer success, retry an external action or elevate access"], "checks": ["No automatic replay", "Keep draft or existing message"]},
 {"id":"empty","state":"No books","components":["Bookshelf","Crescent illustration","Review","Notes entry"],"interactions":["review opens consent","private opens personal notes"],"constraints":["No permanent workspace label","Illustration scales to width"],"checks":["No conversation sent before consent","Notes accessible without generating a book"]},
 {"id":"shelf","state":"Two books","components":["Book grid","Options","Notes entry"],"interactions":["read opens a volume","private opens notes"],"constraints":["Two adaptive columns","Title wraps below cover"],"checks":["Both covers actionable","Preserve project scope"]},
-{"id":"private","state":"No saved notes","components":["Private scope","Source picker","Preference editor entry"],"interactions":["sources","write"],"constraints":["No default sharing"],"checks":["Chat remains separate","No selected source on entry"]},
-{"id":"sources","state":"Recent exchanges","components":["Source rows"],"interactions":["preview"],"constraints":["Recent unsaved exchanges only"],"checks":["No write on preview","Rich text shown without markup"]},
+{"id":"compose","state":"Private draft","components":["Body","Private save"],"interactions":["saveNote"],"constraints":["No preset preference or purpose"],"checks":["No chat material inserted","Blank body cannot save"]},
+{"id":"written","state":"Private manual note","components":["Title","Note"],"interactions":["edit"],"constraints":["No inference"],"checks":["No sharing by default"]},
+{"id":"private","state":"No saved notes","components":["Private scope","Write a note","Source search"],"interactions":["compose","sources"],"constraints":["No default sharing"],"checks":["Chat remains separate","No selected source on entry"]},
+{"id":"sources","state":"Recent exchanges","components":["Source rows"],"interactions":["preview"],"constraints":["Search or explicitly browse user messages only","No default selection","Exclude failed turns and installation receipts"],"checks":["No write on preview","Rich text shown without markup"]},
 {"id":"preview","state":"Selected, unsaved","components":["Source","Response","Private save"],"interactions":["save","sources"],"constraints":["Recheck source identity before writing"],"checks":["Back discards selection","No preference inferred"]},
-{"id":"saved","state":"Private exchange","components":["Source label","Question","Typeset reply","Action rows"],"interactions":["quote","preference"],"constraints":["Stack actions vertically","Private by default"],"checks":["No clipped action","Quote populates draft only"]},
-{"id":"preference","state":"Unconfirmed","components":["Editable preference","Save"],"interactions":["confirm"],"constraints":["512 characters","No automatic sharing"],"checks":["Blank input cannot save","Separate source from user preference"]},
-{"id":"conversation","state":"Completed short and rich replies, streaming follow-up","components":["Selectable message body","Trailing copy icon","Transient inline status"],"interactions":["copy writes original reply including formatting","Long press selects a range","Retry after failure"],"constraints":["Completed nonblank replies only","48px square at lower trailing edge","No toolbar or scroll displacement","Selection excludes controls","Restore visible message ID and offset per room and project on re-entry when still in the loaded window"],"checks":["Preserve original Markdown and line breaks","Repeated taps reset status on the same message","Use ?copy=fail to simulate denial, ?copy=retry to fail once","No copy for streaming or user text","Status clears without dismissal"]},
+{"id":"saved","state":"Private exchange","components":["Source label","Question","Typeset reply","Action rows"],"interactions":["quote"],"constraints":["Stack actions vertically","Private by default"],"checks":["No clipped action","Quote populates draft only"]},
+{"id": "archive", "state": "Existing notes", "components": ["Private note", "Reviewed preference"], "interactions": ["compose", "sources", "written", "legacy"], "constraints": ["No new purpose or inferred preference"], "checks": ["No auto-selected transcript"]},
+{"id": "legacy", "state": "Old preference", "components": ["Original wording", "Existing scope"], "interactions": ["correct", "consent"], "constraints": ["No new purpose or inferred preference"], "checks": ["Never promote ordinary notes"]},
+{"id": "correct", "state": "Correction", "components": ["Original purpose", "Original wording"], "interactions": ["update"], "constraints": ["No new purpose or inferred preference"], "checks": ["Edit revokes access"]},
+{"id": "consent", "state": "Review", "components": ["Recipient", "Purpose", "Exact words"], "interactions": ["share", "legacy"], "constraints": ["No new purpose or inferred preference"], "checks": ["Cancel keeps it private", "No chat history included"]},
+{"id": "shared", "state": "Permission active", "components": ["Recipient", "Scope"], "interactions": ["revoke", "correct"], "constraints": ["No new purpose or inferred preference"], "checks": ["Revoke stops future reads"]},
+{"id":"conversation","state":"Completed short and rich replies, streaming follow-up","components":["Selectable message body","Contextual Copy reply","Accessible action"],"interactions":["copy writes original reply including formatting","Long press selects a range","Retry after failure"],"constraints":["Completed nonblank replies only","No persistent copy controls. Long press, context key or accessible action.","No toolbar or scroll displacement","Selection excludes controls","Restore visible message ID and offset per room and project on re-entry when still in the loaded window"],"checks":["Preserve original Markdown and line breaks","Copy targets the invoked message","Use ?copy=fail to simulate denial, ?copy=retry to fail once","No copy for streaming or user text","Status clears without dismissal"]},
 {"id": "waiting", "state": "Awaiting install", "components": ["Turn status", "Composer"], "interactions": ["Read the current receipt", "Continue chatting"], "constraints": ["Separate from the assistant voice", "Do not expose installer controls"], "checks": ["No placeholder error", "Only a matching verified receipt may report success"]},
 {"id": "installing", "state": "Installing", "components": ["Turn status", "Composer"], "interactions": ["Read the current receipt", "Continue chatting"], "constraints": ["Separate from the assistant voice", "Do not expose installer controls"], "checks": ["No placeholder error", "Only a matching verified receipt may report success"]},
 {"id": "checking", "state": "Checking update", "components": ["Turn status", "Composer"], "interactions": ["Read the current receipt", "Continue chatting"], "constraints": ["Separate from the assistant voice", "Do not expose installer controls"], "checks": ["No placeholder error", "Only a matching verified receipt may report success"]},
@@ -120,54 +158,111 @@ article{padding:12px 22px 40px}.center{text-align:center;padding:12px 0 32px}.ce
 <script>
 const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)]
 const icon=k=>'<svg aria-hidden="true"><use href="#'+k+'"/></svg>'
-const titles=['Bookshelf','Bookshelf','Personal notes','From chat','Preview','Personal notes','Preference','Ophelia'],backs=['chat','chat','empty','private','sources','private','saved','empty']
-all('section').forEach((s,i)=>s.insertAdjacentHTML('afterbegin','<header><button aria-label="Back" data-action="'+(backs[i]||'chat')+'">'+icon('back')+'</button>'+(titles[i]||'Ophelia')+(i<2?'<button aria-label="Shelf options" data-action="options">•••</button>':'')+'</header>'))
-all('.link').forEach(d=>d.innerHTML='<button class="row" data-action="private">'+icon('notes')+'<span>Personal notes<small>Private unless shared</small></span></button>')
+const titles={offline:'Ophelia',unknown:'Ophelia',stopped:'Ophelia',empty:'Bookshelf',shelf:'Bookshelf',sources:'From chat',preview:'Preview',conversation:'Ophelia',consent:'Review'}
+const backs={empty:'chat',shelf:'chat',private:'empty',sources:'private',preview:'sources',saved:'private',conversation:'empty',legacy:'archive',shared:'archive',consent:'legacy',correct:'legacy',archive:'shelf',written:'archive'}
+all('section').forEach(s=>s.insertAdjacentHTML('afterbegin','<header><button aria-label="Back" data-action="'+(backs[s.id]||'private')+'">'+icon('back')+'</button>'+(titles[s.id]||'Personal notes')+(['empty','shelf'].includes(s.id)?'<button aria-label="Shelf options" data-action="options">•••</button>':'')+'</header>'))
+all('.link').forEach(d=>d.innerHTML='<button class="row" data-action="private">'+icon('notes')+'<span>Personal notes<small>Your notes and saved passages</small></span></button>')
 all('.row').forEach(b=>b.insertAdjacentHTML('beforeend',icon('next')))
 function size(n){document.body.style.setProperty('--w',n+'px');document.body.style.setProperty('--h',n===320?'568px':n===430?'830px':'740px');all('nav button').forEach(b=>b.setAttribute('aria-pressed',Number(b.textContent)===n))}
 all('nav button').forEach((b,i)=>b.textContent=[320,390,430][i])
 const w=Number(new URLSearchParams(location.search).get('width'));size([320,390,430].includes(w)?w:390)
-$('textarea').oninput=e=>$('[data-action=confirm]').disabled=!e.target.value.trim()
+$('#correct textarea').oninput=e=>$('#correct .solid').disabled=!e.target.value.trim()||e.target.value===$('#legacy blockquote').textContent
 const mode=new URLSearchParams(location.search).get('copy')
 all('.reply:not([data-stream])').forEach(r=>{
  const raw=[...r.firstElementChild.childNodes].map(n=>n.nodeName==='STRONG'?'**'+n.textContent+'**':n.textContent).join('')
  if(!raw.trim())return
- const b=document.createElement('button')
- b.className='copy';b.dataset.action='copy';b.setAttribute('aria-label','Copy reply')
- b.innerHTML=icon('duplicate')+'<output aria-live="polite"></output>';r.append(b)
- let count=0,timer
- b.onpointerdown=e=>e.preventDefault()
- b.onclick=async e=>{
-   e.stopPropagation();const seq=++count;clearTimeout(timer)
-   let ok=false
+ const text=r.querySelector('.bubble')
+ text.tabIndex=0;text.setAttribute('aria-haspopup','menu')
+ r.insertAdjacentHTML('beforeend','<div class="menu" hidden role="menu"><button role="menuitem" data-action="select">Select text</button><button role="menuitem" data-action="copy">Copy reply</button></div><output aria-live="polite"></output>')
+ const menu=r.querySelector('.menu'),out=r.querySelector('output')
+ const open=e=>{e.preventDefault();all('.menu').forEach(x=>x.hidden=true);menu.hidden=false;menu.querySelector('button').focus({preventScroll:true})}
+ text.oncontextmenu=open
+ text.onkeydown=e=>{if(e.key==='ContextMenu'||e.key==='Enter'||(e.shiftKey&&e.key==='F10'))open(e)}
+ r.onkeydown=e=>{if(e.key==='Escape'){menu.hidden=true;text.focus({preventScroll:true})}}
+ let timer,count=0
+ menu.onclick=async e=>{
+   e.stopPropagation();menu.hidden=true
+   if(e.target.dataset.action==='select'){window.getSelection().selectAllChildren(text);return}
+   const seq=++count;clearTimeout(timer)
    try{
     if(mode==='fail'||(mode==='retry'&&seq===1))throw Error()
-    await navigator.clipboard.writeText(raw);ok=true
-   }catch{}
-   if(count!==seq)return
-   const show=(name,text)=>{b.querySelector('use').setAttribute('href','#'+name);b.querySelector('output').textContent=text}
-   show(ok?'done':'failed',ok?'Copied':'Couldn’t copy. Tap to retry.')
-   timer=setTimeout(()=>show('duplicate',''),ok?1450:2800)
+    await navigator.clipboard.writeText(raw);out.textContent='Copied'
+   }catch{out.textContent='Couldn’t copy. Try again.'}
+   timer=setTimeout(()=>out.textContent='',1900)
  }
 })
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.menu'))all('.menu').forEach(x=>x.hidden=true)})
+const records=new Map()
+let shelfOrigin='empty',editing=null,selected=null
+function keep(id,question,answer){
+ if(id==='original'){$('#archive [data-action=written] span').firstChild.nodeValue=question;return}
+ records.set(id,{question,answer})
+ const list=$('#archive article')
+ let row=list.querySelector('[data-id="'+id+'"]')
+ if(!row){row=document.createElement('button');row.className='row record';row.dataset.id=id;row.dataset.action='record';row.innerHTML='<span></span>'+icon('next');list.insertBefore(row,list.children[2])}
+ row.querySelector('span').textContent=question
+}
+const exchanges=[
+ ['What does “a little rusty” mean?', 'It means you’re <strong>out of practice</strong>.'],
+ ['I think better before the day fills up.', 'What would you like to keep that hour for?']
+]
+const search=$('#sources input')
+function find(browse=false){
+ const q=search.value.trim().toLowerCase()
+ const results=exchanges.filter(([question])=>browse||(q&&question.toLowerCase().includes(q)))
+ $('#matches').replaceChildren()
+ $('#sources p').textContent=!q&&!browse?'Only your words are searched. Choose a message to see the reply.':results.length?'Select a message to preview.':'No matching messages.'
+ for(const item of results){
+  const b=document.createElement('button')
+  b.dataset.action='preview';b.className='row';b.innerHTML='<span></span>'+icon('next')
+  b.querySelector('span').textContent=item[0];b.source=item;$('#matches').append(b)
+ }
+}
+search.oninput=()=>find()
+$('#compose textarea').oninput=e=>$('#compose button.solid').disabled=!e.target.value.trim()
 document.onclick=e=>{
  const b=e.target.closest('button');if(!b)return
  let a=b.dataset.action
- if(a==='record')a='saved'
+
  if(b.closest('nav'))return size(+b.textContent)
  const s=b.closest('section');s.querySelector('aside')?.remove()
  if(a==='dismiss')return
- if(a==='preview'){$('#question').textContent=b.querySelector('span').firstChild.nodeValue;$('#answer').replaceChildren(...b.querySelector('small').cloneNode(true).childNodes)}
- if(a==='save'){$('#saved h2').textContent=$('#question').textContent;$('#saved blockquote').replaceChildren(...$('#answer').cloneNode(true).childNodes);a='saved'
- const list=$('#private article')
- if(!list.querySelector('.record'))list.insertAdjacentHTML('afterbegin','<button class="row record" data-action="record"><span></span>'+icon('next')+'</button>')
- list.querySelector('.record span').textContent=$('#question').textContent
- list.querySelector('h2').textContent='Keep another thought'
+ if(a==='save'&&!selected){a='sources'}
+ if(a==='browse'){search.value='';find(true);return}
+ if(a==='private'&&['shelf','empty'].includes(s.id)){
+   shelfOrigin=s.id
+   a=s.id==='shelf'||records.size?'archive':'private'
+   $('#'+a+' header button').dataset.action=shelfOrigin
  }
- if(a==='private'){$('#private header button').dataset.action=s.id==='shelf'?'shelf':'empty'}
- if(a==='write'||a==='preference'){$('#preference header button').dataset.action=s.id;a='preference'}
+ if(a==='archive'||a==='private')$('#'+a+' header button').dataset.action=shelfOrigin
+
+ if(a==='preview'){
+   selected=b.source
+   $('#question').textContent=selected[0];$('#answer').innerHTML=selected[1]
+ }
+ if(a==='sources'&&s.id!=='preview'){search.value='';find()}
+ if(a==='compose'&&s.id!=='written'){editing=null;$('#compose textarea').value='';$('#compose button.solid').disabled=true}
+ if(a==='save'&&selected){keep('exchange-'+exchanges.indexOf(selected),selected[0],selected[1]);a='saved';$('#saved h2').textContent=selected[0];$('#saved blockquote').innerHTML=selected[1]}
+ if(a==='saveNote'){
+   editing=editing||'manual-'+records.size
+   keep(editing,$('#compose textarea').value,null);$('#written p').textContent=$('#compose textarea').value;a='written'
+ }
+ if(a==='record'){
+   const rec=records.get(b.dataset.id)
+   if(rec.answer===null){editing=b.dataset.id;$('#written p').textContent=rec.question;a='written'}
+   else{$('#saved h2').textContent=rec.question;$('#saved blockquote').innerHTML=rec.answer;a='saved'}
+ }
+ if(a==='written'&&b.dataset.action==='written'){editing='original';$('#written p').textContent=b.querySelector('span').firstChild.nodeValue}
+ if(a==='saved'||a==='written'){
+   $('#'+a+' header button').dataset.action='archive';$('#archive header button').dataset.action=shelfOrigin
+ }
+ if(a==='correct'){$('#correct textarea').value=$('#legacy blockquote').textContent;$('#correct .solid').disabled=true}
+ if(a==='update'){all('#shared blockquote,#legacy blockquote,#consent blockquote').forEach(x=>x.textContent=$('#correct textarea').value);a='revoke'}
+ if(a==='revoke'||a==='share'){const granted=a==='share';a=granted?'shared':'legacy';$('#archive button:last-child').dataset.action=a;$('#archive button:last-child small').textContent=granted?'Shared with Matsumoto':'Previously confirmed · May 8'}
+ if(['compose','correct','sources'].includes(a)&&s.id!=='preview')$('#'+a+' header button').dataset.action=s.id
+ if(a==='compose'&&s.id==='written'){$('#compose textarea').value=$('#written p').textContent;$('#compose button.solid').disabled=false}
  if(document.getElementById(a)){location.hash=a;document.getElementById(a).scrollIntoView({block:'center'});return}
- const note={options:'Shelf options · Automatic chapters and recent conversations',review:'Review up to six recent messages and shelf titles with the selected model? No attachments. Plan usage may apply.',chat:'Back to Ophelia',read:'Continue in the reader',quote:'Chat draft · Excerpt attached, not sent',confirm:'Private preference saved in this preview.'}[a]
+ const note={options:'Shelf options · Automatic chapters and recent conversations',review:'Review up to six recent messages and shelf titles with the selected model? No attachments. Plan usage may apply.',chat:'Back to Ophelia',read:'Continue in the reader',quote:'Chat draft · Excerpt attached, not sent'}[a]
  s.querySelector('article').insertAdjacentHTML('afterbegin','<aside role="status">'+note+'<button data-action="dismiss">Close</button></aside>');s.scrollTop=0
 }
 </script></html>
