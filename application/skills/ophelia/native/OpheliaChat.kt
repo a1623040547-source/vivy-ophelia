@@ -327,6 +327,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
     }
 
     fun send(retry: Exchange? = null) {
+        val typedAt = System.currentTimeMillis()
         val state = thread ?: return
         if (sending || !port.attachedHere() || !ready || state.pendingQuote) return
         val document = if (retry == null) reference else null
@@ -388,7 +389,8 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                 }
                 val accepted = retry?.status == "Unsent" && port.agentTurn(next.room, uid) != null
                 admissionFailed = !accepted && port.sendAgent(next.room, uid, goal, data,
-                    retry?.job.orEmpty(), shareId = revision, persona = voice, delivery = document, citationLabel = selected?.label(zh)) == null
+                    retry?.job.orEmpty(), shareId = revision, persona = voice, delivery = document, citationLabel = selected?.label(zh),
+                    profileSent = if (retry == null && selected == null && document == null && revision.isEmpty()) typedAt else 0L) == null
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { admissionFailed = true }
             finally { refresh++; sending = false }
