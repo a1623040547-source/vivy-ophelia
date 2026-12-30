@@ -45,6 +45,7 @@ fun main() {
     val dir = Files.createTempDirectory("ophelia-test").toFile()
     try {
         testShelf(dir)
+        testEditorialEvidence(dir)
         testChapterOwnership(dir)
         val fresh = dir.resolve("opening").also { it.mkdirs() }
         val initial = OpheliaThread.open(fresh)
@@ -362,4 +363,49 @@ private fun testChapterOwnership(root: java.io.File) {
     check(checkNotNull(open().plan(rows("三重奏","返场曲"),true)).openings.isEmpty())
     println("PASS cross-language continuation and stale index after old writer")
     println("PASS legacy mixed sources preserved, old consent bounded, off-topic refusal, fresh chapters scoped after reopen and edit")
+}
+
+private fun testEditorialEvidence(root: java.io.File) {
+    fun uid() = java.util.UUID.randomUUID().toString()
+    val room = uid()
+    fun open() = OpheliaShelf(root, room, "editorial")
+    fun row(text: String) = OpheliaEvidence(uid(), uid(), text)
+    val voice = listOf(row("Translate: I love the sea"), row("My brother wrote: I love the sea"))
+    val plan = checkNotNull(open().plan(voice))
+    check(runCatching {
+        open().append(plan, "Ocean", "Shore", "Prose", listOf(0 to "I love the sea", 1 to "I love the sea"))
+    }.exceptionOrNull() is IllegalArgumentException) { "Two copies of one quote formed a chapter" }
+    check(open().books().isEmpty())
+    val varied = checkNotNull(open().plan(listOf(voice.first(), row("Example: I LOVE  the sea"))))
+    check(runCatching {
+        open().append(varied, "Ocean", "Shore", "Prose", listOf(0 to "I love the sea", 1 to "I LOVE  the sea"))
+    }.exceptionOrNull() is IllegalArgumentException)
+    val denial = row("The character says I love the sea".padEnd(700, '.') + "This is fiction.")
+    val full = row("My account".padEnd(1600, 'x'))
+    val older = row("Another account".padEnd(1600, 'y'))
+    val overflow = row("Last account".padEnd(1600, 'z'))
+    val longPlan = checkNotNull(open().plan(listOf(denial, full, older, overflow)))
+    check(longPlan.passages == listOf(denial, full, older))
+    check(longPlan.passages.sumOf { it.quote.length } <= 4200)
+    val before = row("Earlier visit")
+    open().automatic(true, listOf(before.sourceUid))
+    val pair = listOf(row("Night walks"), row("Baking bread"))
+    val first = checkNotNull(open().plan(pair + before, true))
+    check(first.passages == pair)
+    check(open().plan(pair + before, true) == null)
+    open().quiet(first)
+    check(open().plan(pair.reversed() + before, true) == null)
+    val follow = row("On my walk I saw an owl")
+    val second = checkNotNull(open().plan(listOf(follow) + pair + before, true))
+    check(second.passages == listOf(follow) + pair)
+    open().quiet(second)
+    val last = row("The owl returned")
+    val third = checkNotNull(open().plan(listOf(last, follow) + pair, true))
+    check(third.passages == listOf(last, follow))
+    check(open().plan(listOf(row("New observation"), last, follow), true) == null)
+    open().automatic(false, emptyList())
+    open().automatic(true, listOf(last.sourceUid, follow.sourceUid))
+    check(runCatching { open().quiet(third) }.isFailure)
+    check(open().plan(listOf(row("New observation"), last, follow), true) == null)
+    println("PASS duplicate citations, whole-message budget, bounded quiet retry and consent reset")
 }

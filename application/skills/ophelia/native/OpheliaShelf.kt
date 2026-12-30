@@ -30,13 +30,17 @@ internal class OpheliaShelf(root: File, room: String, project: String) {
     init { require(UUID.fromString(room).toString() == room && project.isNotBlank()) }
 
     companion object {
+        // Source IDs are UUIDs. A tagged companion in the existing claim set
+        // allows one reconsideration while older readers still see the claim.
+        private const val QUIET = "quiet/"
         private const val MAGIC = 0x4f505601
         private const val MAX = 8L * 1024 * 1024
         private val lock = Any()
         private val active = mutableSetOf<String>()
     }
 
-    data class Plan(val generation: Long, val passages: List<OpheliaEvidence>, val titles: List<String>, val openings: Map<String, String>)
+    data class Plan(val generation: Long, val passages: List<OpheliaEvidence>, val titles: List<String>, val openings: Map<String, String>,
+                    val fresh: Set<String>)
     private data class Library(val generation: Long, val books: List<OpheliaVolume>, val dismissed: Set<String>,
                                val automatic: Boolean = false, val attempted: Set<String> = emptySet(),
                                val shareHeadings: Boolean = false)
@@ -173,7 +177,7 @@ internal class OpheliaShelf(root: File, room: String, project: String) {
         check(books.distinctBy { it.id }.size == books.size)
         save(Library(previous.maxOf { it.generation } + 1, books,
             previous.flatMap { it.dismissed }.toSet(), previous.all { it.automatic },
-            previous.flatMap { it.attempted }.toSet(), previous.all { it.shareHeadings }))
+            previous.flatMap { it.attempted }.filterNot { it.startsWith(QUIET) }.toSet(), previous.all { it.shareHeadings }))
     }
 
     fun books() = synchronized(lock) { load().books }
@@ -190,11 +194,16 @@ internal class OpheliaShelf(root: File, room: String, project: String) {
         val state = load()
         if (automatic && !state.automatic) return null
         val used = state.dismissed + state.books.flatMap { it.sources }.map { it.sourceUid }
+        // Preserve qualifiers at the end of a message within the original total budget.
+        var remaining = 6 * 700
         val passages = rows.take(6).filter {
-            it.sourceUid !in used && it.quote.isNotBlank() && (!automatic || it.sourceUid !in state.attempted)
-        }
-            .distinctBy { it.sourceUid }.distinctBy { it.job }.distinctBy { it.quote.trim() }
+            it.sourceUid !in used && it.quote.isNotBlank() && it.quote.length <= 1600 &&
+                (!automatic || it.sourceUid !in state.attempted || QUIET + it.sourceUid in state.attempted)
+        }.distinctBy { it.sourceUid }.distinctBy { it.job }.distinctBy { it.quote.trim() }
+            .takeWhile { remaining -= it.quote.length; remaining >= 0 }
         if (passages.size < 2) return null
+        val fresh = passages.map { it.sourceUid }.filterNot { it in state.attempted }.toSet()
+        if (automatic && fresh.isEmpty()) return null
         // Migrated chats can own different books with the same title. Count all matches,
         // even corrected books, before offering any title as an unambiguous destination.
         val counts = state.books.groupingBy { it.title }.eachCountTo(sortedMapOf(String.CASE_INSENSITIVE_ORDER))
@@ -205,8 +214,18 @@ internal class OpheliaShelf(root: File, room: String, project: String) {
             it.title to it.text.substringBefore('\n').removePrefix("## ").take(100).trimEnd { c -> c.isHighSurrogate() }
         }
         // Claim before dispatch. A missing response never authorizes a duplicate automatic request.
-        save(state.copy(attempted = state.attempted + passages.map { it.sourceUid }))
-        Plan(state.generation + 1,passages,candidates.map { it.title },openings)
+        val claimed = state.attempted.filterNot { it.startsWith(QUIET) }.toSet() + fresh
+        save(state.copy(attempted = claimed))
+        Plan(state.generation + 1, passages, candidates.map { it.title }, openings,
+            if (automatic) fresh else emptySet())
+    }
+
+    fun quiet(plan: Plan) = synchronized(lock) {
+        val state = load()
+        check(state.generation == plan.generation && state.automatic)
+        val tags = plan.fresh.map { QUIET + it }
+        if (tags.isNotEmpty() && state.attempted.size + tags.size <= 50000)
+            save(state.copy(attempted = state.attempted + tags))
     }
 
     fun append(plan: Plan, title: String, heading: String, body: String, quotes: List<Pair<Int,String>>, topic: String = "", priorTopic: String = topic) = synchronized(lock) {
@@ -220,6 +239,8 @@ internal class OpheliaShelf(root: File, room: String, project: String) {
             require(text.isNotBlank() && text.length in 2..280 && text in passage.quote)
             passage.copy(quote = text)
         }
+        val spaces = Regex("[\\s\\p{Z}]+")
+        require(sources.map { it.quote.trim().replace(spaces, " ").lowercase() }.distinct().size == sources.size)
         val matches = state.books.filter { it.title.equals(title, true) }
         check(matches.size <= 1) { "Ambiguous book title" }
         val old = matches.singleOrNull()
