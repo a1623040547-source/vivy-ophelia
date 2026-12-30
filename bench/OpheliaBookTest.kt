@@ -4,6 +4,23 @@ import java.io.IOException
 import java.nio.file.Files
 
 fun main() {
+    val sandbox = java.nio.file.Files.createTempDirectory("notice").toFile()
+    try {
+        val chat = OpheliaThread.open(sandbox)
+        val pending = chat.begin(sandbox, "Review my sketch")
+        val sent = pending.accept(sandbox, pending.ids.last(), pending.pending)
+        val id = OpheliaThread.noticeId(sent.room, "first", "Completed")
+        check(runCatching { pending.appendNotice(sandbox, id) }.isFailure)
+        sent.edit(sandbox, "Unsent thought")
+        sent.flush(sandbox)
+        val received = sent.appendNotice(sandbox, id)
+        val reopened = OpheliaThread.open(sandbox)
+        check(reopened == received && reopened.draft(sandbox) == "Unsent thought")
+        check(reopened.appendNotice(sandbox, id).ids == received.ids)
+        check(runCatching { reopened.appendNotice(sandbox, sent.ids.single()) }.isFailure)
+        check(reopened.begin(sandbox, "My next thought").ids.dropLast(1) == received.ids)
+        println("PASS notice deduplication, pending admission, persisted draft and next user turn")
+    } finally { sandbox.deleteRecursively() }
     val history = OpheliaThread("room", List(29) { "turn-$it" })
     val recent = history.older(0, null)
     val middle = history.older(recent.size, recent.last())
