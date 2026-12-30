@@ -18,6 +18,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -333,11 +334,14 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
     // without replaying them as newly completed work after an upgrade.
     // Stay subscribed during admission so a delegate can offer a follow-up.
     // Defer consuming its receipt until the originating message is durable.
+    val window = LocalWindowInfo.current
     val orderReady by rememberUpdatedState(ready && !sending && thread?.pending == "")
     LaunchedEffect(port, roomId, projectKey, refresh) {
         if (roomId == null) return@LaunchedEffect
         port.orderEvents(roomId).collect { event ->
-            snapshotFlow { orderReady }.first { it }
+            // A hidden room cannot resolve the original turn. Keep this event pending
+            // until focus returns, even if no other task changes in the meantime.
+            snapshotFlow { orderReady && window.isWindowFocused && port.attachedHere() }.first { it }
             val origin = event.getString("sourceUid")
             val state = thread ?: return@collect
             if (state.room != roomId || origin !in state.ids || state.pending.isNotEmpty()) return@collect
