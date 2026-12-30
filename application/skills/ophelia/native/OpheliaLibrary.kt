@@ -229,7 +229,7 @@ internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
             IconButton({ expanded = true }, Modifier.semantics {
                 contentDescription = t("Shelf options", "书架选项")
             }, enabled = ready || excerpts != false) { Text("•••") }
-            AnchoredMenu(expanded, { expanded = false }, Modifier.width(248.dp)) {
+            if (request == null) AnchoredMenu(expanded, { expanded = false }, Modifier.width(248.dp)) {
                 if (ready) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
                         .toggleable(auto, enabled = !busy, role = Role.Switch) { enable ->
@@ -259,9 +259,9 @@ internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
     request?.let { ongoing ->
         AlertDialog(onDismissRequest = { request = null },
             title = { Text(if (ongoing) t("Allow automatic chapters?", "允许自动续写？") else t("Look for a chapter?", "试着写一章？")) },
-            text = { Text(t("Ophelia will send up to six recent messages you wrote here and recent book titles with their first chapter headings to the selected model. This may use your plan. Attachments stay out.",
+            text = { Text(t("Your selected model receives up to six of your recent messages, recent book titles and first chapter headings. No attachments. Usage may count toward your plan.",
                 "Ophelia 会把你在这里说过的最近至多六条消息和近期书名、首章标题发给所选模型，可能消耗额度。不发送附件。") +
-                if (ongoing) t(" This repeats as you chat until you turn it off in Shelf options.", "你继续聊天时将自动整理，可随时在此关闭。") else "") },
+                if (ongoing) t("\n\nThis repeats as you chat. Turn it off in Shelf options.", "\n\n你继续聊天时将自动整理，可随时在此关闭。") else "") },
             confirmButton = { TextButton(onClick = {
                 request = null
                 if (ongoing) update { writer.automatic(true) } else writer.review(automatic = false)
@@ -491,7 +491,7 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWrit
                     IconButton({ dialog = "options" }, Modifier.semantics { contentDescription = t("Book options", "图书选项") }) {
                         Text("•••", color = ink)
                     }
-                    AnchoredMenu(dialog == "options", { dialog = "" }) {
+                    if (dialog !in listOf("sources", "correct", "remove")) AnchoredMenu(dialog == "options", { dialog = "" }) {
                         fun choose(name: String) { failed = false; dialog = name }
                         DropdownMenuItem({ Text(t("View sources", "查看依据")) }, { sectionIndex = chapter.coerceIn(chapters.indices); choose("sources") })
                         DropdownMenuItem({ Text(t("Correct text", "修订正文")) }, { sectionIndex = chapter.coerceIn(chapters.indices)
@@ -518,7 +518,7 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWrit
         fun cancel() { if (!busy) { dialog = ""; editing = "" } }
         AlertDialog(onDismissRequest = ::cancel,
             title = { Text(when {
-                removing -> t("Remove this book?", "移除本书？")
+                removing -> t("Remove “${book.title}”?", "移除《${book.title}》？")
                 correcting -> t("Correct text", "修订正文")
                 else -> t("Sources for chapter ${sectionIndex + 1}", "第 ${sectionIndex + 1} 章的依据")
             }) },
@@ -550,7 +550,8 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWrit
             confirmButton = { TextButton(onClick = {
                 if (removing) apply(null) else if (correcting) apply(change) else cancel()
             }, enabled = !busy && (!correcting || (editing.substringBefore('\n').isNotBlank() && change.length <= 12000 && revised != before && editing.lineSequence().none { it.startsWith("## ") }))) {
-                Text(if (removing) t("Remove", "移除") else if (correcting) t("Save", "保存") else t("Done", "完成"))
+                Text(if (removing) t("Remove", "移除") else if (correcting) t("Save", "保存") else t("Done", "完成"),
+                    color = if (removing && !busy) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified)
             } },
             dismissButton = { if (correcting || removing) TextButton(::cancel, enabled = !busy) { Text(t("Cancel","取消")) } })
     }
