@@ -23,6 +23,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
@@ -411,6 +414,16 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWrit
                         folio = "${index + 1} / ${pages.size}"
                     }
                 }
+                val toolbar = LocalTextToolbar.current
+                val focus = LocalFocusManager.current
+                fun clearSelection() {
+                    focus.clearFocus()
+                    if (toolbar.status == TextToolbarStatus.Shown) toolbar.hide()
+                }
+                // Adjacent pages stay composed. Drop selection as soon as the page starts moving.
+                LaunchedEffect(pager) {
+                    snapshotFlow { pager.isScrollInProgress }.collect { if (it) clearSelection() }
+                }
                 fun go(page: Int) {
                     if (page in pages.indices) scope.launch { pager.animateScrollToPage(page) }
                 }
@@ -422,6 +435,7 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWrit
                             when {
                                 it.x < size.width * .32f -> go(index - 1)
                                 it.x > size.width * .68f -> go(index + 1)
+                                toolbar.status == TextToolbarStatus.Shown -> clearSelection()
                                 else -> immersive = !immersive
                             }
                         }
