@@ -131,7 +131,7 @@ internal fun ShelfStatus(label: String, working: Boolean, action: (@Composable (
 
 @Composable
 internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
-                         options: MutableState<(@Composable () -> Unit)?>, archive: () -> Unit) {
+                         options: MutableState<(@Composable () -> Unit)?>, quote: (OpheliaQuote) -> Unit, archive: () -> Unit) {
     fun t(en: String, cn: String) = if (zh) cn else en
     val scope = rememberCoroutineScope()
     val workspace = if (writer.hostProject) "Vivy" else {
@@ -230,7 +230,12 @@ internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
                         }
                         onDispose { page.titleContent = null }
                     }
-                    VolumeReader(volume, zh, remember(volume.id) { writer.reading(volume.id) }) { change ->
+                    VolumeReader(volume, zh, remember(volume.id) { writer.reading(volume.id) }, { section, excerpt ->
+                        if (page.isShowing) {
+                            page.dismiss()
+                            quote(writer.quote(volume, section, excerpt))
+                        }
+                    }) { change ->
                         if (change == null) writer.deny(volume) else writer.correct(volume,change)
                         if (page.isShowing) page.dismiss()
                         update()
@@ -358,7 +363,8 @@ private data class Leaf(val chapter: Int, val layout: TextLayoutResult, val from
                         val top: Float, val bottom: Float)
 
 @Composable
-internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWriter.Reading? = null, save: suspend (String?) -> Unit) {
+internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWriter.Reading? = null,
+                          quote: ((Int, String) -> Unit)? = null, save: suspend (String?) -> Unit) {
     fun t(en: String, cn: String) = if (zh) cn else en
     val scope = rememberCoroutineScope()
     val paper = MaterialTheme.colorScheme.surface
@@ -377,6 +383,7 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWrit
     val toolbar = remember(book.id) { PageToolbar() }
     val focus = LocalFocusManager.current
     var folio by remember { mutableStateOf("") }
+    var visible by remember(book.id, book.revision) { mutableStateOf<Leaf?>(null) }
     var chapter by remember(book.id) { mutableIntStateOf((reading?.anchor?.chapter ?: 0).coerceIn(0,chapters.lastIndex.coerceAtLeast(0))) }
     var offset by remember(book.id) { mutableIntStateOf((reading?.anchor?.offset ?: 0).coerceAtLeast(0)) }
     fun apply(change: String?) {
@@ -445,6 +452,7 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWrit
                             reading?.move(chapter, offset)
                             previous = index
                         }
+                        visible = pages[index]
                         folio = "${index + 1} / ${pages.size}"
                     }
                 }
@@ -550,6 +558,15 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWrit
                     }
                     if (dialog !in listOf("sources", "correct", "remove")) AnchoredMenu(dialog == "options", { dialog = "" }) {
                         fun choose(name: String) { failed = false; dialog = name }
+                        visible?.let { leaf ->
+                            val text = leaf.layout.layoutInput.text.text.substring(leaf.from, leaf.to)
+                            if (quote != null && text.isNotBlank()) {
+                                DropdownMenuItem({ Text(t("Quote in chat", "引用到对话")) }, {
+                                    dialog = ""
+                                    quote(leaf.chapter, text)
+                                })
+                            }
+                        }
                         DropdownMenuItem({ Text(t("View sources", "查看依据")) }, { sectionIndex = chapter.coerceIn(chapters.indices); choose("sources") })
                         DropdownMenuItem({ Text(t("Correct text", "修订正文")) }, { sectionIndex = chapter.coerceIn(chapters.indices)
                             editing = chapters[sectionIndex].removePrefix("## ")

@@ -10,6 +10,10 @@ internal class OpheliaWriter(private val host: Main, private val port: RoomPort,
     private val project = port.projectKey
     val hostProject = port.hostWorkspace
 
+    fun quote(note: OpheliaPage) = OpheliaQuote.select(room, project, note)
+    fun quote(book: OpheliaVolume, chapter: Int, text: String) =
+        OpheliaQuote.passage(room, project, hostProject, book, chapter, text)
+
     private suspend fun <T> local(block: (OpheliaShelf, OpheliaThread) -> T): T {
         check(port.current() && port.projectKey == project)
         val result = withContext(Dispatchers.IO) {

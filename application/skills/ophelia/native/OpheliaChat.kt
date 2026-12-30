@@ -79,7 +79,7 @@ private fun TransferLabels(names: List<String>) {
 }
 
 @Composable
-internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (OpheliaWriter, (OpheliaPage) -> Unit) -> Unit) {
+internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (OpheliaWriter, (OpheliaQuote) -> Unit) -> Unit) {
     fun t(en: String, cn: String) = if (zh) cn else en
     val colors = MaterialTheme.colorScheme
     val accent = if (colors.surface.luminance() > .45f) Color(0xff563184) else Color(0xffD4B9FA)
@@ -104,15 +104,13 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
     val writer = remember(port, roomId, projectKey) {
         roomId?.let { OpheliaWriter(host, port, it, scope) }
     }
-    var quote by remember(port, roomId) { mutableStateOf<OpheliaQuote?>(null) }
+    var quote by remember(port, roomId, projectKey) { mutableStateOf<OpheliaQuote?>(null) }
     var reference by remember(port, roomId, projectKey) { mutableStateOf<RoomDocument?>(null) }
     fun showBook() {
-        val room = thread?.room ?: return
-        if (!port.attachedHere()) return
-        val project = port.projectKey
+        if (thread == null || !port.attachedHere()) return
         openingBlocked = true
         book(writer ?: return) { entry ->
-            if (port.current()) { reference = null; quote = OpheliaQuote.select(room, project, entry) }
+            if (port.current()) { reference = null; quote = entry }
         }
     }
     val loading = remember { JSONObject() }
@@ -543,15 +541,16 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
             }
         }
         quote?.let { selected ->
-            var expanded by remember(selected) { mutableStateOf(true) }
+            val chapter = selected.chapterNumber
+            var expanded by remember(selected) { mutableStateOf(chapter == null) }
             Row(Modifier.fillMaxWidth().background(colors.surfaceVariant, RoundedCornerShape(14.dp)),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).clickable { expanded = !expanded }.padding(12.dp)) {
-                    Text(t("Excerpt · v${selected.revision} · Next message", "我的书 · 第 ${selected.revision} 版 · 下条消息"),
+                    Text(if (chapter != null) t("Chapter $chapter · Next message", "第 ${chapter} 章 · 下条消息") else t("Excerpt · v${selected.revision} · Next message", "我的书 · 第 ${selected.revision} 版 · 下条消息"),
                         color = accent, style = MaterialTheme.typography.labelMedium)
                     Text(selected.excerpt, if (expanded) Modifier.heightIn(max = 130.dp).verticalScroll(rememberScrollState()) else Modifier,
                         maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
-                    if (expanded) Text(t("This excerpt goes to your connected model when you send. It can remain in chat history.",
+                    if (expanded || chapter != null) Text(t("This excerpt goes to your connected model when you send. It can remain in chat history.",
                         "发送时会将这段文字交给已连接的模型，内容可能保留在对话历史中。"), style = MaterialTheme.typography.bodySmall)
                 }
                 IconButton({ quote = null }, enabled = !sending, modifier = Modifier.semantics {

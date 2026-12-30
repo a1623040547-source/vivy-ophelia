@@ -52,11 +52,16 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
             host.pages.open(if (zh) "书架" else "Bookshelf", scroll = false, privateInput = true, action = {
                 options.value?.invoke()
             }) { page ->
-                ReadingRoom(host, writer, zh, options) {
+                ReadingRoom(host, writer, zh, options, { selection ->
+                    if (page.isShowing && port.current()) {
+                        quote(selection)
+                        page.dismiss()
+                    }
+                }) {
                     host.pages.open(if (zh) "笔记与共享" else "Notes & sharing", scroll = false, privateInput = true) { archive ->
                         Archive(host, zh, { entry ->
                             if (archive.isShowing && port.current()) {
-                                quote(entry)
+                                quote(writer.quote(entry))
                                 archive.dismiss()
                                 if (page.isShowing) page.dismiss()
                             }
