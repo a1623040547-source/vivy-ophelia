@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.TextToolbarStatus
+import androidx.compose.ui.platform.TextToolbar
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
@@ -322,6 +323,26 @@ internal fun VolumeGrid(list: List<OpheliaVolume>, zh: Boolean, modifier: Modifi
 }
 
 
+// Keep selection actions in the reader footer. A platform floating toolbar
+// can keep drawing above the next chapter after its selection is gone.
+private class PageToolbar : TextToolbar {
+    var copy by mutableStateOf<(() -> Unit)?>(null)
+    var selectPage by mutableStateOf<(() -> Unit)?>(null)
+    override val status get() = if (copy != null || selectPage != null)
+        TextToolbarStatus.Shown else TextToolbarStatus.Hidden
+
+    override fun showMenu(rect: androidx.compose.ui.geometry.Rect, onCopyRequested: (() -> Unit)?,
+                          onPasteRequested: (() -> Unit)?, onCutRequested: (() -> Unit)?,
+                          onSelectAllRequested: (() -> Unit)?) {
+        copy = onCopyRequested
+        selectPage = onSelectAllRequested
+    }
+    override fun hide() {
+        copy = null
+        selectPage = null
+    }
+}
+
 private data class Leaf(val chapter: Int, val layout: TextLayoutResult, val from: Int, val to: Int,
                         val top: Float, val bottom: Float)
 
@@ -342,6 +363,8 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWrit
     var failed by remember { mutableStateOf(false) }
     val chapters = remember(book.text) { chapters(book.text) }
     val measurer = rememberTextMeasurer()
+    val toolbar = remember(book.id) { PageToolbar() }
+    val focus = LocalFocusManager.current
     var folio by remember { mutableStateOf("") }
     var chapter by remember(book.id) { mutableIntStateOf((reading?.anchor?.chapter ?: 0).coerceIn(0,chapters.lastIndex.coerceAtLeast(0))) }
     var offset by remember(book.id) { mutableIntStateOf((reading?.anchor?.offset ?: 0).coerceAtLeast(0)) }
@@ -414,8 +437,6 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWrit
                         folio = "${index + 1} / ${pages.size}"
                     }
                 }
-                val toolbar = LocalTextToolbar.current
-                val focus = LocalFocusManager.current
                 fun clearSelection() {
                     focus.clearFocus()
                     if (toolbar.status == TextToolbarStatus.Shown) toolbar.hide()
@@ -427,7 +448,7 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWrit
                 fun go(page: Int) {
                     if (page in pages.indices) scope.launch { pager.animateScrollToPage(page) }
                 }
-                HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { index ->
+                HorizontalPager(pager, Modifier.fillMaxSize(), pageSpacing = 16.dp, beyondViewportPageCount = 1) { index ->
                     val page = pages[index]
                     val passage = page.layout.layoutInput.text.subSequence(page.from, page.to)
                     Box(Modifier.fillMaxSize().padding(horizontal = margin).clipToBounds().pointerInput(index, passage) {
@@ -440,9 +461,11 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWrit
                             }
                         }
                     }) {
-                        SelectionContainer {
-                            Text(passage, Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                                style = page.layout.layoutInput.style)
+                        CompositionLocalProvider(LocalTextToolbar provides toolbar) {
+                            SelectionContainer {
+                                Text(passage, Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                                    style = page.layout.layoutInput.style)
+                            }
                         }
                     }
                 }
@@ -456,6 +479,17 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWrit
             }
         }
         Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp)) {
+            if (toolbar.status == TextToolbarStatus.Shown) {
+                Row(Modifier.align(Alignment.Center).horizontalScroll(rememberScrollState())) {
+                    toolbar.copy?.let { copy ->
+                        TextButton({ copy(); focus.clearFocus(); toolbar.hide() }) { Text(t("Copy", "复制")) }
+                    }
+                    toolbar.selectPage?.let { select ->
+                        TextButton(select) { Text(t("Select page", "选择本页")) }
+                    }
+                }
+                return@Box
+            }
             Text(folio, Modifier.align(Alignment.Center), color = ink.copy(.68f), fontSize = 13.sp,
                 fontFamily = FontFamily.Serif, maxLines = 1)
             if (!immersive) Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
