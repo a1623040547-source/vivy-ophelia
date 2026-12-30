@@ -317,22 +317,20 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
         }
     }
 
-    // Only notify for work commissioned after this room began receiving events.
-    // Older deliveries remain readable without generating a backlog of model calls.
-    LaunchedEffect(port, roomId, projectKey, sending, refresh, ready) {
-        if (roomId == null || sending || !ready) return@LaunchedEffect
-        val start = withContext(Dispatchers.IO) {
-            orderWindow(host, roomId)
-        }
+    // The host checks the submitting mount. Old unbound orders stay readable
+    // without replaying them as newly completed work after an upgrade.
+    val orderReady = ready && !sending && thread?.pending == ""
+    LaunchedEffect(port, roomId, projectKey, orderReady, refresh) {
+        if (roomId == null || !orderReady) return@LaunchedEffect
         port.orderEvents(roomId).collect { event ->
             val origin = event.getString("sourceUid")
             val state = thread ?: return@collect
-            if (state.room != roomId || state.ids.indexOf(origin) < start || state.pending.isNotEmpty()) return@collect
+            if (state.room != roomId || origin !in state.ids || state.pending.isNotEmpty()) return@collect
             val job = event.getString("job")
             val status = event.getString("status")
             val uid = OpheliaThread.noticeId(roomId, job, status)
             try {
-                val original = port.sourceGoal(roomId, origin) ?: return@collect
+                val original = port.sourceGoal(roomId, event) ?: return@collect
                 if (uid !in state.ids) {
                     if (sending || thread !== state || !port.attachedHere() || !port.conversation.connected()) return@collect
                     val goal = "[Background receipt] job $job $status"
