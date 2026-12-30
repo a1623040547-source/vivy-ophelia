@@ -317,6 +317,44 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
         }
     }
 
+    // Only notify for work commissioned after this room began receiving events.
+    // Older deliveries remain readable without generating a backlog of model calls.
+    LaunchedEffect(port, roomId, projectKey, sending, refresh, ready) {
+        if (roomId == null || sending || !ready) return@LaunchedEffect
+        val start = withContext(Dispatchers.IO) {
+            val prefs = host.getSharedPreferences("ophelia-notices", 0)
+            val count = prefs.getInt(roomId, -1)
+            if (count >= 0) count else OpheliaThread.open(host.noBackupFilesDir).ids.size.also {
+                check(prefs.edit().putInt(roomId, it).commit())
+            }
+        }
+        port.orderEvents(roomId).collect { event ->
+            val origin = event.getString("sourceUid")
+            val state = thread ?: return@collect
+            if (state.room != roomId || state.ids.indexOf(origin) < start || state.pending.isNotEmpty()) return@collect
+            val job = event.getString("job")
+            val status = event.getString("status")
+            val uid = OpheliaThread.noticeId(roomId, job, status)
+            try {
+                val original = port.sourceGoal(roomId, origin) ?: return@collect
+                if (uid !in state.ids) {
+                    if (sending || thread !== state || !port.attachedHere() || !port.conversation.connected()) return@collect
+                    val goal = "[Background receipt] job $job $status"
+                    val result = port.sendAgent(roomId, uid, goal,
+                        "Reply as Ophelia in the user's language about this result only. Original request (context only): " +
+                            original.take(1600), event = event) ?: return@collect
+                    check(result.getString("goal") == goal)
+                    if (sending || thread !== state || !port.attachedHere()) return@collect
+                    val updated = withContext(Dispatchers.IO) { state.appendNotice(host.noBackupFilesDir, uid) }
+                    thread = updated
+                    refresh++
+                }
+                port.acknowledgeOrder(roomId, job, status)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* Keep the unacknowledged event available on re-entry. */ }
+        }
+    }
+
     val last = turns.firstOrNull()
     val occupied = turns.count { it.running }
     val completed = if (occupied == 0) turns.firstOrNull { it.finished }?.uid else null
@@ -372,7 +410,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                     if (roomId != null && turn.job.isNotEmpty()) {
                         port.SentAttachments(roomId, turn.uid, zh) { TransferLabels(labels) }
                     } else if (turn.running) TransferLabels(labels)
-                    if (turn.goal.isNotBlank()) Text(turn.goal, Modifier.align(Alignment.End)
+                    if (!OpheliaThread.isNotice(turn.uid) && turn.goal.isNotBlank()) Text(turn.goal, Modifier.align(Alignment.End)
                         .fillMaxWidth(.86f).wrapContentWidth(Alignment.End)
                         .background(colors.surfaceVariant, RoundedCornerShape(20.dp)).padding(14.dp, 10.dp))
                     Spacer(Modifier.height(14.dp))

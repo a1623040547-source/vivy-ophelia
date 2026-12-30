@@ -49,7 +49,13 @@ internal data class OpheliaThread(val room: String, val ids: List<String>, val p
 
     // A draft belongs to this room at this point in its history. It never enters a
     // request until the user sends it. Keep the disk copy outside Android backup.
-    private val anchor get() = room + "/" + ids.lastOrNull().orEmpty()
+    // User messages have random UUIDs. A deterministic receipt never consumes a draft.
+    private val anchor get() = room + "/" + ids.lastOrNull { !isNotice(it) }.orEmpty()
+
+    fun appendNotice(root: File, uid: String): OpheliaThread {
+        require(isNotice(uid) && pending.isEmpty())
+        return if (uid in ids) this else replace(root, copy(ids = ids + uid))
+    }
     fun draft(root: File): String = synchronized(lock) {
         if (pending.isNotEmpty()) return ""
         edits.get()?.let { return if (it.anchor == anchor) it.text else "" }
@@ -119,6 +125,10 @@ internal data class OpheliaThread(val room: String, val ids: List<String>, val p
     }
 
     companion object {
+        fun isNotice(uid: String) = uid.getOrNull(14) == '3'
+        fun noticeId(room: String, job: String, status: String) =
+            UUID.nameUUIDFromBytes("receipt/$room/$job/$status".toByteArray()).toString()
+
         private val lock = Any()
         private data class Draft(val anchor: String, val text: String)
         private val edits = java.util.concurrent.atomic.AtomicReference<Draft?>()
