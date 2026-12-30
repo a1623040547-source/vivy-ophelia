@@ -379,6 +379,8 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                     val slot = turn.job + "/final"
                     for (line in turn.lines) if(line.id != slot) key(line.id) { reply(line.text) }
                     val final = turn.lines.lastOrNull { it.id == slot }
+                    if (!turn.running && roomId != null && turn.job.isNotEmpty())
+                        port.DeliveredDocuments(roomId, turn.uid, zh)
                     if (turn.running || final != null) key(slot) {
                         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp),verticalAlignment = Alignment.Top) {
                             portrait(Modifier.padding(top = 4.dp).size(32.dp))
