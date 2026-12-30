@@ -45,7 +45,8 @@ private const val voice = "You are Ophelia. Help someone notice what matters to 
 
 private data class Exchange(val uid: String, val goal: String, val status: String, val job: String,
                             val stream: String, val lines: List<OpheliaLine> = emptyList(), val cited: String = "",
-                            val install: OpheliaInstall? = null, val receiptText: String = "") {
+                            val install: OpheliaInstall? = null, val receiptText: String = "",
+                            val issue: String = "") {
     val retryable get() = status in setOf("Interrupted", "Paused", "Provider failed", "Failed")
     val running get() = status == "Running"
     val finished get() = status in setOf("Completed", "Answered", "Activated", "Draft saved", "Exported")
@@ -69,7 +70,7 @@ private fun JSONObject.exchange(uid: String, before: Exchange?): Exchange {
         if (status == "Running" || receipt != null) "" else text)
     val current = optString("stream").takeIf { status == "Running" && it != lines.lastOrNull()?.text }.orEmpty()
     return Exchange(uid, getString("goal"), status, job, current, lines, optString("deliveryReply"),
-        install, if (receipt != null) text else "")
+        install, if (receipt != null) text else "", optString("connectionIssue"))
 }
 
 @Composable
@@ -309,6 +310,19 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
         }
     }
 
+    fun checkReply(turn: Exchange) {
+        scope.launch {
+            try {
+                val updated = receipt(roomId ?: return@launch, turn.uid, turn)
+                val at = turns.indexOfFirst { it.uid == turn.uid }
+                if (at >= 0 && updated != null && turns[at] === turn) turns[at] = updated
+                if (updated == null || updated == turn || (!updated.running && updated.lines.isEmpty() && updated.install == null))
+                    host.message(t("No new reply found.", "没有找到新的回复。"))
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { error = true }
+        }
+    }
+
     fun send(retry: Exchange? = null) {
         val state = thread ?: return
         if (sending || !port.attachedHere() || !ready || state.pendingQuote) return
@@ -446,9 +460,12 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
         @Composable fun reply(text: String) {
             Row(Modifier.padding(end = 10.dp, bottom = 10.dp)) {
                 author()
-                Column(Modifier.weight(1f,fill=false).background(accent.copy(alpha = .055f), RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp)) { SelectionContainer { port.AssistantReply(text) } }
-                RoomReplyCopy(text, zh, accent, Modifier.align(Alignment.Bottom))
+                RoomReplyActions(text, zh, Modifier.weight(1f, fill = false)
+                    .background(accent.copy(.055f), RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp))) {
+                    Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        SelectionContainer { port.AssistantReply(text) }
+                    }
+                }
             }
         }
         // The toolbar lives in a separate composition slot. Observe room readiness there.
@@ -503,27 +520,26 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp),verticalAlignment = Alignment.Top) {
                             author()
                             val waiting = turn.running && turn.stream.isBlank()
-                            Box(Modifier.weight(1f,fill=false)
-                                .background(accent.copy(.055f), RoundedCornerShape(4.dp,18.dp,18.dp,18.dp))
-                                .then(if(waiting) Modifier else Modifier.padding(horizontal = 14.dp,vertical = 10.dp))) {
-                                if (!turn.running && final != null) {
-                                    SelectionContainer { port.AssistantReply(final.text) }
-                                } else port.PacedReply(final?.text ?: turn.stream,slot,turn.running) {
-                                val pulse = rememberInfiniteTransition(label = "Reply")
-                                val step = pulse.animateFloat(0f, 3f, infiniteRepeatable(
-                                    tween(1150, easing = LinearEasing)), label = "Dots")
-                                Canvas(Modifier.size(60.dp, 36.dp)
-
-                                    .semantics { contentDescription = t("Ophelia is typing", "Ophelia 正在输入") }) {
-                                    for (i in 0..2) {
-                                        val strength = kotlin.math.cos((step.value - i) * 2.094f)
-                                        drawCircle(accent.copy(alpha = .58f + strength*.36f), 3.dp.toPx(),
-                                            Offset(center.x + (i-1)*11.dp.toPx(), center.y))
+                            RoomReplyActions(final?.text?.takeUnless { turn.running }, zh, Modifier.weight(1f, fill = false)
+                                .background(accent.copy(.055f), RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp))) {
+                                Box(if (waiting) Modifier else Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                    if (!turn.running && final != null) {
+                                        SelectionContainer { port.AssistantReply(final.text) }
+                                    } else port.PacedReply(final?.text ?: turn.stream, slot, turn.running) {
+                                        val pulse = rememberInfiniteTransition(label = "Reply")
+                                        val step = pulse.animateFloat(0f, 3f, infiniteRepeatable(
+                                            tween(1150, easing = LinearEasing)), label = "Dots")
+                                        Canvas(Modifier.size(60.dp, 36.dp)
+                                            .semantics { contentDescription = t("Ophelia is typing", "Ophelia 正在输入") }) {
+                                            for (i in 0..2) {
+                                                val strength = kotlin.math.cos((step.value - i) * 2.094f)
+                                                drawCircle(accent.copy(alpha = .58f + strength * .36f), 3.dp.toPx(),
+                                                    Offset(center.x + (i - 1) * 11.dp.toPx(), center.y))
+                                            }
+                                        }
                                     }
                                 }
-                                }
                             }
-                            if (!turn.running && final != null) RoomReplyCopy(final.text, zh, accent, Modifier.align(Alignment.Bottom))
                             if (turn.running && roomId != null && turn.job.isNotEmpty()) {
                                 IconButton(onClick = { port.stopAgent(roomId, turn.uid, turn.job) },
                                     modifier = Modifier.semantics { contentDescription = t("Stop this reply", "停止这条回复") }) {
@@ -549,31 +565,50 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                                 style = MaterialTheme.typography.bodyMedium)
                         }
                     } else if (final == null && (turn.status == "Unsent" || turn.retryable)) {
-                        Text(if (turn.status == "Unsent") t("Message not sent.", "消息尚未发送。")
-                            else t("Reply interrupted.", "回复已中断。"), color = colors.onSurfaceVariant)
-                        if (turn.status == "Unsent" && thread?.pendingQuote == true)
-                            Text(t("Edit and select the page again before sending.", "请编辑消息并重新选择书页。"), color = colors.onSurfaceVariant)
-                        if (turn.uid == last?.uid) Row {
-                            if (thread?.pendingQuote != true) TextButton({ send(turn) }, enabled = !sending && !error && ready &&
-                                (turn.status != "Unsent" || attached)) { Text(t("Try again", "重试")) }
-                            if (turn.status == "Unsent") TextButton({
-                                val state = thread ?: return@TextButton
-                                sending = true
-                                scope.launch {
-                                    try {
-                                        if (port.agentTurn(state.room, turn.uid) == null) {
-                                            withContext(Dispatchers.IO) { state.unsend(host.noBackupFilesDir, turn.uid) }
-                                            draft = turn.goal
-                                        }
-                                    } catch (e: CancellationException) { throw e }
-                                    catch (_: Exception) { error = true }
-                                    finally { refresh++; sending = false }
+                        Column(Modifier.padding(start = gutter).fillMaxWidth()
+                            .background(accent.copy(.055f), RoundedCornerShape(14.dp)).padding(12.dp)) {
+                            val uncertain = turn.issue in setOf("network", "timeout", "core_timeout")
+                            Text(when {
+                                turn.status == "Unsent" -> t("Message not sent.", "消息尚未发送。")
+                                uncertain -> t("Connection interrupted. Reply not confirmed.", "连接中断，尚未确认回复。")
+                                turn.issue == "auth" -> t("Check your connection to continue.", "请检查连接后继续。")
+                                else -> t("Reply interrupted.", "回复已中断。")
+                            }, color = colors.onSurfaceVariant)
+                            if (turn.status == "Unsent" && thread?.pendingQuote == true)
+                                Text(t("Edit and select the page again before sending.", "请编辑消息并重新选择书页。"), color = colors.onSurfaceVariant)
+                            if (turn.uid == last?.uid) {
+                                if (uncertain) ReadingAction(t("Check reply status", "查看回复状态"), "", !sending) { checkReply(turn) }
+                                if (turn.issue == "auth") ReadingAction(t("Connection", "连接"), "", !sending) { port.showConnection {} }
+                                if (thread?.pendingQuote != true) ReadingAction(
+                                    if (turn.status == "Unsent") t("Send message", "发送消息") else t("Resume reply", "继续回复"),
+                                    if (uncertain) t("May use another request.", "可能会再次请求模型。") else "",
+                                    !sending && !error && ready && (turn.status != "Unsent" || attached)) { send(turn) }
+                                if (turn.status == "Unsent") ReadingAction(t("Edit", "编辑"), "", !sending && !error && draft.isEmpty()) {
+                                    val state = thread ?: return@ReadingAction
+                                    sending = true
+                                    scope.launch {
+                                        try {
+                                            if (port.agentTurn(state.room, turn.uid) == null) {
+                                                withContext(Dispatchers.IO) { state.unsend(host.noBackupFilesDir, turn.uid) }
+                                                draft = turn.goal
+                                            }
+                                        } catch (e: CancellationException) { throw e }
+                                        catch (_: Exception) { error = true }
+                                        finally { refresh++; sending = false }
+                                    }
                                 }
-                            }, enabled = !sending && !error && draft.isEmpty()) { Text(t("Edit", "编辑")) }
+                            }
                         }
-                    } else if (!turn.running && turn.lines.isEmpty()) Text(
-                        if (turn.status == "Cancelled") t("Stopped", "已停止") else t("Reply unavailable", "暂无回复"),
-                        color = colors.onSurfaceVariant)
+                    } else if (!turn.running && turn.lines.isEmpty()) {
+                        Column(Modifier.padding(start = gutter).fillMaxWidth()
+                            .background(accent.copy(.055f), RoundedCornerShape(14.dp)).padding(12.dp)) {
+                            if (turn.status == "Cancelled") Text(t("Reply stopped", "回复已停止"), color = colors.onSurfaceVariant)
+                            else ReadingAction(t("Check reply status", "查看回复状态"),
+                                t("No reply text on record.", "尚无回复正文记录。"), !sending) {
+                                checkReply(turn)
+                            }
+                        }
+                    }
                 }
             }
             if (!more && thread != null) opening?.let { line ->
@@ -590,11 +625,11 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                 }
             }
         }
-        if (error) TextButton({ refresh++ }) { Text(t("Couldn’t refresh. Try again", "刷新失败，重试")) }
+        if (error) ReadingAction(t("Refresh conversation", "刷新对话"), t("Couldn’t load the latest messages.", "无法加载最新消息。")) { refresh++ }
         else if (admissionFailed && (draft.isNotBlank() || shareId.isNotEmpty()) && last?.status != "Unsent")
             Text(t("Couldn’t send. Your draft is still here.", "未能发送，草稿仍在。"), color = colors.error)
-        if (files === unreadable) TextButton({ reloadFiles++ }) {
-            Text(t("Couldn’t load attachments. Retry", "附件加载失败，重试"))
+        if (files === unreadable) ReadingAction(t("Refresh attachments", "刷新附件"), t("Couldn’t load attachments.", "附件加载失败。")) {
+            reloadFiles++
         } else if (roomId != null && files !== loading && !moving) {
             if (pendingShare.isNotEmpty() && !attached && last?.status == "Unsent")
                 Text(t("Attachments changed. Edit the message to review them.", "附件已更改，请编辑消息并检查附件。"),
