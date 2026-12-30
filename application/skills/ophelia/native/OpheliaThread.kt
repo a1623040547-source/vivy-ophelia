@@ -250,3 +250,22 @@ internal data class OpheliaOpening(val uid: String, val text: String) {
         } finally { tmp.delete() }
     }
 }
+
+/** An installer receipt is not an assistant message or a running model request. */
+internal enum class OpheliaInstall(val watching: Boolean = false) {
+    WAITING(true), INSTALLING(true), CHECKING(true), EVIDENCE, CANCELLED, FAILED, RESULT;
+
+    companion object {
+        fun phase(status: String, receipt: String?) = when (status) {
+            "Awaiting install" -> WAITING
+            "Installing" -> INSTALLING
+            "Checking update" -> CHECKING
+            else -> when (receipt) {
+                "cancelled" -> CANCELLED
+                "blocked", "failed", "interrupted" -> FAILED
+                "verified", "failedChecks", "awaitingEvidence", "installed", "checking" -> RESULT
+                else -> if (status == "Awaiting evidence") EVIDENCE else null
+            }
+        }
+    }
+}

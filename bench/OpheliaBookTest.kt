@@ -4,6 +4,15 @@ import java.io.IOException
 import java.nio.file.Files
 
 fun main() {
+    val phases = listOf("Awaiting install", "Installing", "Checking update")
+    check(phases.all { OpheliaInstall.phase(it, null)?.watching == true })
+    check(OpheliaInstall.phase("Paused", "cancelled") == OpheliaInstall.CANCELLED)
+    check(OpheliaInstall.phase("Draft saved", "failed") == OpheliaInstall.FAILED)
+    check(OpheliaInstall.phase("Awaiting evidence", null) == OpheliaInstall.EVIDENCE)
+    check(OpheliaInstall.phase("Activated", null) == null)
+    check(OpheliaInstall.phase("Activated", "verified") == OpheliaInstall.RESULT)
+    check(OpheliaInstall.phase("Interrupted", null) == null)
+    println("PASS Ophelia installer phases and terminal receipt boundaries")
     val garden = coverPrint("One", "## May\nThe seeds in our garden")
     check(garden == coverPrint("One", "## May\nThe seeds in our garden\n## Night\nMusic by the sea"))
     check(garden == coverPrint("Two", "## 五月\n花园里的种子"))

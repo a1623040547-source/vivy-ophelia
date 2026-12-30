@@ -45,7 +45,8 @@ private const val voice = "You are Ophelia. Help someone notice what matters to 
 internal class NoteSource(val room: String, val uid: String, val question: String, val answer: String)
 
 private data class Exchange(val uid: String, val goal: String, val status: String, val job: String,
-                            val stream: String, val lines: List<OpheliaLine> = emptyList(), val cited: String = "") {
+                            val stream: String, val lines: List<OpheliaLine> = emptyList(), val cited: String = "",
+                            val install: OpheliaInstall? = null, val receiptText: String = "") {
     val retryable get() = status in setOf("Interrupted", "Paused", "Provider failed", "Failed")
     val running get() = status == "Running"
     val finished get() = status in setOf("Completed", "Answered", "Activated", "Draft saved", "Exported")
@@ -60,9 +61,16 @@ private fun JSONObject.exchange(uid: String, before: Exchange?): Exchange {
         val item = requireNotNull(parts).getJSONObject(i)
         OpheliaLine(item.getString("id"), item.getString("text"))
     }
-    val lines = opheliaLines(job, before?.lines.orEmpty(), items, if (status == "Running") "" else optString("text"))
+    val receipt = optJSONObject("installation")?.takeIf {
+        it.optString("taskId") == job && it.optInt("seq", -1) == optInt("seq", -2)
+    }
+    val install = OpheliaInstall.phase(status, receipt?.optString("state"))
+    val text = optString("text")
+    val lines = opheliaLines(job, before?.lines.orEmpty(), items,
+        if (status == "Running" || receipt != null) "" else text)
     val current = optString("stream").takeIf { status == "Running" && it != lines.lastOrNull()?.text }.orEmpty()
-    return Exchange(uid, getString("goal"), status, job, current, lines, optString("deliveryReply"))
+    return Exchange(uid, getString("goal"), status, job, current, lines, optString("deliveryReply"),
+        install, if (receipt != null) text else "")
 }
 
 @Composable
@@ -232,11 +240,23 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
             turns.clear()
             turns.addAll(loaded)
             thread = state
+            // Watch visible installer handoffs without occupying either conversation lane.
+            fun watched(): List<Exchange> {
+                return turns.filter { row -> row.running || (row.install?.watching == true &&
+                    list.layoutInfo.visibleItemsInfo.any { it.key == row.uid }) }
+            }
+            var nextInstallRead = 0L
             while (port.current()) {
-                snapshotFlow { turns.any { it.running } }.first { it }
-                delay(400)
+                val live = snapshotFlow { watched() }.first { it.isNotEmpty() }
+                delay(if (live.any { it.running }) 400L else 2000L)
                 if (!port.attachedHere()) continue
-                for (active in turns.filter { it.running }) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                val updateInstall = now >= nextInstallRead
+                for (active in watched()) {
+                    if (!active.running) {
+                        if (!updateInstall) continue
+                        nextInstallRead = now + 2000L
+                    }
                     val uid = active.uid
                     val value = checkNotNull(receipt(state.room, uid, active))
                     val index = turns.indexOfFirst { it.uid == uid }
@@ -515,7 +535,23 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                             }
                         }
                     }
-                    else if (turn.status == "Unsent" || turn.retryable) {
+                    if (turn.install != null) {
+                        val label = when (turn.install) {
+                            OpheliaInstall.WAITING -> t("Waiting for installation", "等待安装")
+                            OpheliaInstall.INSTALLING -> t("Installation in progress", "正在安装")
+                            OpheliaInstall.CHECKING -> t("Checking the update", "正在核验更新")
+                            OpheliaInstall.EVIDENCE -> t("Awaiting verification", "等待核验结果")
+                            OpheliaInstall.CANCELLED -> t("Installation cancelled.", "安装已取消。")
+                            OpheliaInstall.FAILED -> t("Installation did not finish.", "安装未完成。")
+                            OpheliaInstall.RESULT -> turn.receiptText.ifBlank { t("Awaiting verification", "等待核验结果") }
+                        }
+                        Row(Modifier.padding(start = gutter, top = 8.dp, bottom = 10.dp).height(IntrinsicSize.Min)
+                            .semantics { liveRegion = LiveRegionMode.Polite }) {
+                            Spacer(Modifier.fillMaxHeight().width(2.dp).background(accent.copy(alpha = .6f)))
+                            Text(label, Modifier.padding(start = 12.dp), color = colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                    } else if (final == null && (turn.status == "Unsent" || turn.retryable)) {
                         Text(if (turn.status == "Unsent") t("Message not sent.", "消息尚未发送。")
                             else t("Reply interrupted.", "回复已中断。"), color = colors.onSurfaceVariant)
                         if (turn.status == "Unsent" && thread?.pendingQuote == true)
