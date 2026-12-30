@@ -385,7 +385,8 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                 }
                 val accepted = retry?.status == "Unsent" && port.agentTurn(next.room, uid) != null
                 admissionFailed = !accepted && port.sendAgent(next.room, uid, goal, data,
-                    retry?.job.orEmpty(), shareId = revision, persona = voice, delivery = document, citationLabel = selected?.label(zh)) == null
+                    retry?.job.orEmpty(), shareId = revision, persona = voice, delivery = document, citationLabel = selected?.label(zh),
+                    profileInput = retry == null && selected == null && document == null && revision.isEmpty()) == null
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { admissionFailed = true }
             finally { refresh++; sending = false }
