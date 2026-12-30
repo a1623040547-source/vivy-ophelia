@@ -4,6 +4,15 @@ import java.io.IOException
 import java.nio.file.Files
 
 fun main() {
+    val garden = coverPrint("One", "## May\nThe seeds in our garden")
+    check(garden == coverPrint("One", "## May\nThe seeds in our garden\n## Night\nMusic by the sea"))
+    check(garden == coverPrint("Two", "## 五月\n花园里的种子"))
+    val song = coverPrint("One", "## May\nA piano and a choir")
+    check(song != garden && song != coverPrint("One", "## May\nA piano and a choir near the river"))
+    check(coverPrint("One","") != garden)
+    check(coverPrint("One","At the hotel") == coverPrint("One","My notebook!"))
+    println("PASS cover content, lexical boundaries, two layers, translation and continuation")
+
     val sandbox = java.nio.file.Files.createTempDirectory("notice").toFile()
     try {
         val chat = OpheliaThread.open(sandbox)

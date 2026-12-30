@@ -21,6 +21,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -300,34 +303,31 @@ internal fun VolumeGrid(list: List<OpheliaVolume>, zh: Boolean, modifier: Modifi
         contentPadding = PaddingValues(vertical = 16.dp, horizontal = 5.dp)) {
         items(list, key = { it.id }) { v ->
             Column(Modifier.clickable(onClickLabel = if (zh) "阅读" else "Read") { open(v) }) {
-                val pattern = v.id.hashCode().ushr(1)
-                val night = pattern % 2 == 0
-                val paper = if (night) Color(0xff211a32) else Color(0xffeee5da)
-                val ink = if (night) Color(0xfffff4e5) else Color(0xff2c2038)
+                val cover = remember(v.title, v.text) { coverPrint(v.title, v.text) }
+                val ink = Color(android.graphics.Color.parseColor(cover.ink))
+                val paper = Color(android.graphics.Color.parseColor(cover.paper))
+                val plates = remember(cover) {
+                    cover.plates.map { Color(android.graphics.Color.parseColor(it.color)) to
+                        PathParser().parsePathString(it.path).toPath() }
+                }
                 Box(Modifier.fillMaxWidth().aspectRatio(.69f).shadow(4.dp, RoundedCornerShape(2.dp))
                     .background(paper).clipToBounds()) {
                     Canvas(Modifier.fillMaxSize()) {
                         val w = size.width
                         val h = size.height
-                        val plum = if (night) Color(0xffb4a4d9) else Color(0xff694477)
-                        if (night) {
-                            drawCircle(ink, .085f*w, Offset(w*(.26f+.05f*(pattern%9)),h*.61f))
-                            for (i in 0..20) drawLine(plum.copy(alpha = 1f-i*.04f),
-                                Offset(0f, h*(.66f + i*.018f)), Offset(w,h*(.72f + i*.009f)), w*.006f)
-                        } else for (i in 0..49) {
-                            val x = i/49f
-                            val y = h*(.73f + .04f*sin(x*6f))
-                            val r = h*(.028f + .11f*sin(x*3.14f)*sin(x*(9+pattern%12)))
-                            drawLine(plum, Offset(w*x, y-r), Offset(w*x, y+r), w*.008f)
+                        translate(top = h - w * 108f / 160f) {
+                            scale(w / 160f, pivot = Offset.Zero) {
+                                for ((color, path) in plates) drawPath(path, color)
+                            }
                         }
                         drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(.24f),Color.White.copy(.16f),
                             Color.Black.copy(.17f),Color.Transparent), endX=w*.07f), size = Size(w*.07f,h))
                     }
-                    Column(Modifier.fillMaxWidth().fillMaxHeight(.53f).padding(start = 17.dp,end = 9.dp,top = 12.dp)) {
+                    Column(Modifier.fillMaxWidth().fillMaxHeight(.53f).padding(start = 16.dp,end = 9.dp,top = 10.dp)) {
                         Text("OPHELIA", fontSize = 9.sp, letterSpacing = 1.6.sp, color = ink)
                         Spacer(Modifier.height(8.dp))
-                        Text(v.title, fontFamily = FontFamily.Serif, fontSize = 19.sp, lineHeight = 22.sp,
-                            color = ink, overflow = TextOverflow.Ellipsis, maxLines = 4)
+                        Text(v.title, fontFamily = FontFamily.Serif, fontSize = 17.sp, lineHeight = 20.sp,
+                            color = ink, overflow = TextOverflow.Ellipsis, maxLines = 3)
                     }
                 }
                 Spacer(Modifier.height(9.dp))
