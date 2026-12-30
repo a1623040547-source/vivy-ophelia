@@ -6,6 +6,7 @@ import app.vivy.android.OpheliaWriter.Stage
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -123,7 +124,7 @@ internal fun ShelfStatus(label: String, working: Boolean, action: (@Composable (
 
 @Composable
 internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
-                         options: MutableState<Boolean>, archive: ((Set<String>) -> Unit) -> Unit) {
+                         options: MutableState<(@Composable () -> Unit)?>, archive: ((Set<String>) -> Unit) -> Unit) {
     fun t(en: String, cn: String) = if (zh) cn else en
     val scope = rememberCoroutineScope()
     var books by remember { mutableStateOf<List<OpheliaVolume>?>(null) }
@@ -220,32 +221,41 @@ internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
             })
         }
     }
-    if (options.value) AlertDialog(onDismissRequest = { options.value = false },
-        title = { Text(t("Bookshelf", "书架")) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (books != null) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(t("Add chapters automatically", "自动续写"), Modifier.weight(1f).padding(end = 8.dp))
-                        Switch(auto, { enable ->
-                            options.value = false
+    // The toolbar owns the popup anchor. Its actions use the current shelf state.
+    val toolbar by rememberUpdatedState<@Composable () -> Unit> {
+        var expanded by remember { mutableStateOf(false) }
+        val ready = books != null
+        Box {
+            IconButton({ expanded = true }, Modifier.semantics {
+                contentDescription = t("Shelf options", "书架选项")
+            }, enabled = ready || excerpts != false) { Text("•••") }
+            AnchoredMenu(expanded, { expanded = false }, Modifier.width(248.dp)) {
+                if (ready) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                        .toggleable(auto, enabled = !busy, role = Role.Switch) { enable ->
+                            expanded = false
                             if (enable) request = true else update { writer.automatic(false) }
-                        }, enabled = !busy, modifier = Modifier.semantics {
-                            contentDescription = t("Automatic writing", "自动续写")
-                        })
+                        }.padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(t("Automatic chapters", "自动续写"), Modifier.weight(1f).padding(end = 8.dp),
+                            style = MaterialTheme.typography.bodyLarge)
+                        Switch(auto, onCheckedChange = null, enabled = !busy)
                     }
-                    if (books?.isNotEmpty() == true || auto) TextButton(onClick = {
-                        options.value = false
-                        request = false
-                    }, enabled = !busy) { Text(t("Review recent conversations", "整理最近的对话")) }
+                    if (books?.isNotEmpty() == true || auto) DropdownMenuItem(
+                        { Text(t("Review recent conversations", "整理最近的对话")) },
+                        { expanded = false; request = false }, enabled = !busy)
                 }
-                if (excerpts != false) TextButton(onClick = {
-                    options.value = false
+                if (excerpts != false) DropdownMenuItem({ Text(t("Saved excerpts", "旧摘录")) }, {
+                    expanded = false
                     archive { excerpts = it.isNotEmpty() }
-                }) { Text(t("Saved excerpts", "旧摘录")) }
+                })
             }
-        },
-        confirmButton = { TextButton({ options.value = false }) { Text(t("Done", "完成")) } })
+        }
+    }
+    DisposableEffect(options) {
+        options.value = { toolbar() }
+        onDispose { options.value = null }
+    }
     request?.let { ongoing ->
         AlertDialog(onDismissRequest = { request = null },
             title = { Text(if (ongoing) t("Allow automatic chapters?", "允许自动续写？") else t("Look for a chapter?", "试着写一章？")) },
@@ -322,7 +332,7 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWrit
     var leading by remember { mutableStateOf(reading?.relaxed ?: false) }
     var immersive by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
-    var menu by remember { mutableStateOf(false) }
+    var jump by remember(book.id) { mutableIntStateOf(-1) }
     var selection by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf("") }
     var sectionIndex by remember { mutableIntStateOf(0) }
@@ -424,35 +434,65 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWrit
                         }
                     }
                 }
-                if (dialog == "contents") AlertDialog(onDismissRequest = { dialog = "" },
-                    title = { Text(book.title, fontFamily = FontFamily.Serif) },
-                    text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                        chapters.forEachIndexed { i, section ->
-                            Text("${i+1}   " + section.substringBefore('\n').removePrefix("## ").take(100),
-                                Modifier.fillMaxWidth().clickable { dialog = ""; go(pages.indexOfFirst { it.chapter == i }) }
-                                    .padding(vertical = 12.dp), maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        }
-                    } }, confirmButton = { TextButton({ dialog = "" }) { Text(t("Done","完成")) } })
-
+                LaunchedEffect(pager, jump) {
+                    if (jump >= 0) {
+                        val target = pages.indexOfFirst { it.chapter == jump }
+                        if (target >= 0) pager.animateScrollToPage(target)
+                        jump = -1
+                    }
+                }
             }
         }
         Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp)) {
             Text(folio, Modifier.align(Alignment.Center), color = ink.copy(.68f), fontSize = 13.sp,
                 fontFamily = FontFamily.Serif, maxLines = 1)
             if (!immersive) Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ dialog = "contents" }, Modifier.semantics { contentDescription = t("Contents", "目录") }) {
-                    LibraryGlyph(ink)
+                Box {
+                    IconButton({ dialog = "contents" }, Modifier.semantics { contentDescription = t("Contents", "目录") }) {
+                        LibraryGlyph(ink)
+                    }
+                    AnchoredMenu(dialog == "contents", { dialog = "" }, Modifier.width(260.dp).heightIn(max = 320.dp)) {
+                        chapters.forEachIndexed { i, section ->
+                            DropdownMenuItem({
+                                Text(section.substringBefore('\n').removePrefix("## ").take(100),
+                                    fontFamily = FontFamily.Serif, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            }, { dialog = ""; jump = i },
+                                modifier = Modifier.semantics { selected = i == chapter },
+                                leadingIcon = { Text((i + 1).toString()) },
+                                trailingIcon = if (i == chapter) ({ Text("✓") }) else null)
+                        }
+                    }
                 }
                 Spacer(Modifier.weight(1f))
-                IconButton({ dialog = "type" }, Modifier.semantics { contentDescription = t("Text size", "字号") }) {
-                    Text("Aa", fontFamily = FontFamily.Serif, color = ink)
+                Box {
+                    IconButton({ dialog = "type" }, Modifier.semantics { contentDescription = t("Text size", "字号") }) {
+                        Text("Aa", fontFamily = FontFamily.Serif, color = ink)
+                    }
+                    AnchoredMenu(dialog == "type", { dialog = "" }, Modifier.width(232.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            fun resize(size: Int) { type = size; reading?.style(size, leading) }
+                            IconButton({ resize(type-2) }, Modifier.semantics { contentDescription = t("Smaller text", "缩小字号") },
+                                enabled = type > 16) { Text("A−") }
+                            Text("$type", Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                                textAlign = TextAlign.Center, fontFamily = FontFamily.Serif, fontSize = 18.sp)
+                            IconButton({ resize(type+2) }, Modifier.semantics { contentDescription = t("Larger text", "放大字号") },
+                                enabled = type < 24) { Text("A+") }
+                        }
+                        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(leading, role = Role.Switch) {
+                            leading = it
+                            reading?.style(type, it)
+                        }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(t("Extra line spacing", "宽松行距"), Modifier.weight(1f).padding(end = 8.dp))
+                            Switch(leading, onCheckedChange = null)
+                        }
+                    }
                 }
                 Box {
-                    IconButton({ menu = true }, Modifier.semantics { contentDescription = t("Book options", "图书选项") }) {
+                    IconButton({ dialog = "options" }, Modifier.semantics { contentDescription = t("Book options", "图书选项") }) {
                         Text("•••", color = ink)
                     }
-                    DropdownMenu(menu, { menu = false }) {
-                        fun choose(name: String) { menu = false; failed = false; dialog = name }
+                    AnchoredMenu(dialog == "options", { dialog = "" }) {
+                        fun choose(name: String) { failed = false; dialog = name }
                         DropdownMenuItem({ Text(t("View sources", "查看依据")) }, { sectionIndex = chapter.coerceIn(chapters.indices); choose("sources") })
                         DropdownMenuItem({ Text(t("Correct text", "修订正文")) }, { sectionIndex = chapter.coerceIn(chapters.indices)
                             editing = chapters[sectionIndex].removePrefix("## ")
@@ -464,22 +504,6 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWrit
             }
         }
     }
-    if (dialog == "type") AlertDialog(onDismissRequest = { dialog = "" },
-        title = { Text(t("Reading", "阅读"), fontFamily = FontFamily.Serif) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                fun resize(size: Int) { type = size; reading?.style(size, leading) }
-                IconButton({ resize(type-2) }, Modifier.semantics { contentDescription = t("Smaller text", "缩小字号") }, enabled = type > 16) { Text("A−") }
-                Text("$type", Modifier.weight(1f), textAlign = TextAlign.Center, fontFamily = FontFamily.Serif, fontSize = type.sp)
-                IconButton({ resize(type+2) }, Modifier.semantics { contentDescription = t("Larger text", "放大字号") }, enabled = type < 24) { Text("A+") }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(t("Extra line spacing", "宽松行距"), Modifier.weight(1f))
-                Switch(leading, { leading = it; reading?.style(type, it) })
-            }
-            Text(t("Tap the middle of the page to hide or show the tools.", "轻点页面中央隐藏或显示工具。"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 21.sp)
-        } }, confirmButton = { TextButton({ dialog = "" }) { Text(t("Done", "完成")) } })
     if (selection.isNotEmpty()) AlertDialog(onDismissRequest = { selection = "" },
         text = {
             SelectionContainer { Text(selection, Modifier.verticalScroll(rememberScrollState()),

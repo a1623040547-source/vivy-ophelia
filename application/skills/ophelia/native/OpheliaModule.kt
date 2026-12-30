@@ -47,11 +47,9 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
 
     @Composable override fun Content(host: Main, port: RoomPort, zh: Boolean) {
         OpheliaChat(host, port, zh) { writer, quote ->
-            val options = mutableStateOf(false)
+            val options = mutableStateOf<(@Composable () -> Unit)?>(null)
             host.pages.open(if (zh) "书架" else "Bookshelf", scroll = false, privateInput = true, action = {
-                IconButton({ options.value = true }, Modifier.semantics {
-                    contentDescription = if (zh) "书架选项" else "Shelf options"
-                }) { Text("•••") }
+                options.value?.invoke()
             }) { page ->
                 ReadingRoom(host, writer, zh, options) { changed ->
                     host.pages.open(if (zh) "旧摘录" else "Saved excerpts", scroll = false, privateInput = true) { archive ->
