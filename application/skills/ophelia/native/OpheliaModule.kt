@@ -46,14 +46,14 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")
 
     @Composable override fun Content(host: Main, port: RoomPort, zh: Boolean) {
-        OpheliaChat(host, port, zh) { room, quote ->
+        OpheliaChat(host, port, zh) { writer, quote ->
             val options = mutableStateOf(false)
             host.pages.open(if (zh) "书架" else "Bookshelf", scroll = false, privateInput = true, action = {
                 IconButton({ options.value = true }, Modifier.semantics {
                     contentDescription = if (zh) "书架选项" else "Shelf options"
                 }) { Text("•••") }
             }) { page ->
-                ReadingRoom(host, port, room, zh, options) { changed ->
+                ReadingRoom(host, writer, zh, options) { changed ->
                     host.pages.open(if (zh) "旧摘录" else "Saved excerpts", scroll = false, privateInput = true) { archive ->
                         Archive(host, zh, null, changed, { entry ->
                             if (archive.isShowing && port.current()) {
@@ -149,7 +149,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
             if (error.isNotEmpty()) Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 color = colors.error)
             if (bookNow == null) {
-                if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                if (busy) ShelfStatus(t("Opening excerpts…", "正在打开摘录…"), true)
                 if (!busy && error.isNotEmpty()) TextButton(onClick = { load() }) { Text(t("Try again", "重试")) }
                 return@Column
             }

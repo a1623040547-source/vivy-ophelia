@@ -13,6 +13,11 @@ import java.security.DigestOutputStream
 internal data class OpheliaEvidence(val sourceUid: String, val job: String, val quote: String, val chapter: Int = -1)
 internal fun chapters(text: String) = text.split(Regex("(?m)(?=^## .)")).map { it.trim() }.filter { it.isNotEmpty() }
 
+// Character coordinates survive reflow. A shortened chapter resumes on its final leaf.
+internal data class ReadingAnchor(val chapter: Int, val offset: Int) {
+    fun includesStart(section: Int, start: Int) = section < chapter || section == chapter && start <= offset
+}
+
 internal data class OpheliaVolume(
     val id: String, val title: String, val text: String, val revision: Long, val updatedAt: Long,
     val sources: List<OpheliaEvidence>, val corrected: Boolean

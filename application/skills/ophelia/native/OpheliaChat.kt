@@ -78,7 +78,7 @@ private fun TransferLabels(names: List<String>) {
 }
 
 @Composable
-internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String, (OpheliaPage) -> Unit) -> Unit) {
+internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (OpheliaWriter, (OpheliaPage) -> Unit) -> Unit) {
     fun t(en: String, cn: String) = if (zh) cn else en
     val colors = MaterialTheme.colorScheme
     val accent = if (colors.surface.luminance() > .45f) Color(0xff563184) else Color(0xffD4B9FA)
@@ -99,13 +99,16 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String,
     var limit by remember(port) { mutableIntStateOf(12) }
 
     val roomId = thread?.room
+    val writer = remember(port, roomId, projectKey) {
+        roomId?.let { OpheliaWriter(host, port, it, scope) }
+    }
     var quote by remember(port, roomId) { mutableStateOf<OpheliaQuote?>(null) }
     fun showBook() {
         val room = thread?.room ?: return
         if (!port.attachedHere()) return
         val project = port.projectKey
         openingBlocked = true
-        book(room) { entry ->
+        book(writer ?: return) { entry ->
             if (port.current()) quote = OpheliaQuote.select(room, project, entry)
         }
     }
@@ -282,11 +285,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (String,
     val completed = if (occupied == 0) turns.firstOrNull { it.finished }?.uid else null
     LaunchedEffect(port, roomId, completed) {
         if (roomId == null || completed == null) return@LaunchedEffect
-        try { OpheliaWriter(host, port, roomId).composeIfEnabled() }
-        catch (e: CancellationException) { throw e }
-        catch (_: Exception) {
-            if (port.attachedHere()) host.message(t("Couldn’t update the bookshelf.", "书架暂时未能更新。"))
-        }
+        writer?.review(automatic = true)
     }
     // Keep the picker visible until admission has a UID. Then only that message
     // represents the files, even if the draft flow trails the receipt.

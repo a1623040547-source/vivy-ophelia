@@ -1,11 +1,12 @@
 package app.vivy.android
 
 import kotlinx.coroutines.*
+import androidx.compose.runtime.*
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** A bounded editorial pass, independent of chat admission. No tools, shares or workspace writes. */
-internal class OpheliaWriter(private val host: Main, private val port: RoomPort, private val room: String) {
+internal class OpheliaWriter(private val host: Main, private val port: RoomPort, private val room: String, private val scope: CoroutineScope) {
     private val project = port.projectKey
     private val hostProject = port.hostWorkspace
 
@@ -32,8 +33,30 @@ internal class OpheliaWriter(private val host: Main, private val port: RoomPort,
     suspend fun deny(volume: OpheliaVolume) = local { shelf, _ -> shelf.change(volume, null) }
     suspend fun correct(volume: OpheliaVolume, text: String) = local { shelf, _ -> shelf.change(volume, text) }
 
-    suspend fun compose(approved: Boolean): Boolean = approved && write(false)
-    suspend fun composeIfEnabled(): Boolean = automatic() && write(true)
+    enum class Stage { IDLE, REVIEW, WRITE, CHECK, SAVED, QUIET, INTERRUPTED, FAILED }
+    var stage by mutableStateOf(Stage.IDLE)
+        private set
+    val working get() = stage == Stage.REVIEW || stage == Stage.WRITE || stage == Stage.CHECK
+    var revision by mutableIntStateOf(0)
+        private set
+
+    // Keep work with the conversation while the reader browses or closes the shelf.
+    // Only the consent dialog can request a one-off pass.
+    fun review(automatic: Boolean) {
+        if (working) return
+        scope.launch {
+            try {
+                if (automatic && !this@OpheliaWriter.automatic()) return@launch
+                if (working) return@launch
+                stage = Stage.REVIEW
+                stage = write(automatic)
+                if (stage == Stage.SAVED) revision++
+            } catch (e: CancellationException) {
+                stage = Stage.INTERRUPTED
+                throw e
+            } catch (_: Exception) { stage = Stage.FAILED }
+        }
+    }
 
     private suspend fun evidence(): List<OpheliaEvidence> {
         val rows = port.writingEvidence(room, project, 6)
@@ -53,18 +76,19 @@ internal class OpheliaWriter(private val host: Main, private val port: RoomPort,
         }
     }
 
-    private suspend fun write(auto: Boolean): Boolean {
+    private suspend fun write(auto: Boolean): Stage {
         val channel = port.inspection
         val shelf = local { shelf, _ -> shelf }
-        if (!channel.connected() || !shelf.acquire()) return false
+        if (!channel.connected() || !shelf.acquire()) return Stage.INTERRUPTED
         try {
             val rows = evidence()
-            val plan = local { store, _ -> store.plan(rows, auto) } ?: return false
+            val plan = local { store, _ -> store.plan(rows, auto) } ?: return if (auto) Stage.IDLE else Stage.QUIET
             val data = JSONObject().put("titles", JSONArray(plan.titles))
                 .put("passages", JSONArray(plan.passages.map { it.quote }))
             if (plan.openings.isNotEmpty()) data.put("openingHeadings", JSONObject(plan.openings))
             val input = JSONArray().put(JSONObject().put("role", "user").put("content", data.toString()))
-            if (!channel.connected() || !local { store, _ -> store.valid(plan) }) return false
+            if (!channel.connected() || !local { store, _ -> store.valid(plan) }) return Stage.INTERRUPTED
+            stage = Stage.WRITE
             val answer = coroutineScope {
                 val watch = launch {
                     try {
@@ -74,20 +98,21 @@ internal class OpheliaWriter(private val host: Main, private val port: RoomPort,
                 try { channel.text(instructions, input) {} }
                 finally { watch.cancel() }
             }
+            stage = Stage.CHECK
             val draft = JSONObject(answer)
-            if (draft.optBoolean("quiet")) return false
+            if (draft.optBoolean("quiet")) return Stage.QUIET
             val citations = draft.getJSONArray("quotes")
             val quotes = List(citations.length()) { i ->
                 val quote = citations.getJSONObject(i)
                 (quote.get("index") as Int) to (quote.get("text") as String)
             }
-            if (!channel.connected() || rows != evidence()) return false
+            if (!channel.connected() || rows != evidence()) return Stage.INTERRUPTED
             local { store, _ ->
                 store.append(plan, (draft.get("title") as String).trim(),
                     (draft.get("heading") as String).trim(), (draft.get("body") as String).trim(), quotes,
                     draft.optString("topic"), draft.optString("priorTopic", draft.optString("topic")))
             }
-            return true
+            return Stage.SAVED
         } finally { shelf.release() }
     }
 

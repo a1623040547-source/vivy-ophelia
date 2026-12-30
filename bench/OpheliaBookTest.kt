@@ -4,6 +4,16 @@ import java.io.IOException
 import java.nio.file.Files
 
 fun main() {
+    val anchor = ReadingAnchor(1, 137)
+    fun leaf(vararg starts: Int): Int {
+        val pages = listOf(0 to 0) + starts.map { 1 to it } + listOf(2 to 0)
+        return pages.indexOfLast { (chapter, start) -> anchor.includesStart(chapter, start) }
+    }
+    check(leaf(0, 125, 250) == 2)
+    check(leaf(0, 60, 120, 180) == 3)
+    check(leaf(0, 137) == 2)
+    check(leaf(0) == 1)
+    println("PASS reading anchor across reflow, exact page boundary and shortened chapter")
     val dir = Files.createTempDirectory("ophelia-test").toFile()
     try {
         testShelf(dir)
