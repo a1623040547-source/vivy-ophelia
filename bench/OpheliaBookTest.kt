@@ -11,6 +11,13 @@ fun main() {
     check(song != garden && song != coverPrint("One", "## May\nA piano and a choir near the river"))
     check(coverPrint("One","") != garden)
     check(coverPrint("One","At the hotel") == coverPrint("One","My notebook!"))
+    check(coverPrint("One", "A train at the window") == coverPrint("One", "A train"))
+    check(coverPrint("One", "The night trail") != coverPrint("One", "The sunrise trail"))
+    check(coverPrint("One", "车站外的路与星星") == coverPrint("One", "路与星星"))
+    for ((heading, text) in listOf("釉色" to "陶罐经过第二次烧制。", "A small theorem" to "Two primes and a conjecture.")) {
+        val neutral = coverPrint(heading, "")
+        check(neutral.plates.size > 1 && neutral == coverPrint(heading, text + "\n## Later\nAt the lake"))
+    }
     println("PASS cover content, lexical boundaries, two layers, translation and continuation")
 
     val sandbox = java.nio.file.Files.createTempDirectory("notice").toFile()
