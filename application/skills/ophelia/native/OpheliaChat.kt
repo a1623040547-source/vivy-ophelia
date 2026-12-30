@@ -322,11 +322,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
     LaunchedEffect(port, roomId, projectKey, sending, refresh, ready) {
         if (roomId == null || sending || !ready) return@LaunchedEffect
         val start = withContext(Dispatchers.IO) {
-            val prefs = host.getSharedPreferences("ophelia-notices", 0)
-            val count = prefs.getInt(roomId, -1)
-            if (count >= 0) count else OpheliaThread.open(host.noBackupFilesDir).ids.size.also {
-                check(prefs.edit().putInt(roomId, it).commit())
-            }
+            orderWindow(host, roomId)
         }
         port.orderEvents(roomId).collect { event ->
             val origin = event.getString("sourceUid")
