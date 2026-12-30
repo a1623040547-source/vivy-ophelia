@@ -46,7 +46,7 @@ private const val voice = "You are Ophelia. Help someone notice what matters to 
 private data class Exchange(val uid: String, val goal: String, val status: String, val job: String,
                             val stream: String, val lines: List<OpheliaLine> = emptyList(), val cited: String = "",
                             val install: OpheliaInstall? = null, val receiptText: String = "",
-                            val issue: String = "") {
+                            val issue: String = "", val awaitingFirst: Boolean = false) {
     val retryable get() = status in setOf("Interrupted", "Paused", "Provider failed", "Failed")
     val running get() = status == "Running"
     val finished get() = status in setOf("Completed", "Answered", "Activated", "Draft saved", "Exported")
@@ -70,7 +70,9 @@ private fun JSONObject.exchange(uid: String, before: Exchange?): Exchange {
         if (status == "Running" || receipt != null) "" else text)
     val current = optString("stream").takeIf { status == "Running" && it != lines.lastOrNull()?.text }.orEmpty()
     return Exchange(uid, getString("goal"), status, job, current, lines, optString("deliveryReply"),
-        install, if (receipt != null) text else "", optString("connectionIssue"))
+        install, if (receipt != null) text else "", optString("connectionIssue"),
+        status == "Running" && optBoolean("foregroundActive") && lines.isEmpty() && current.isBlank() &&
+            receipt == null && (before?.job != job || before.awaitingFirst))
 }
 
 @Composable
@@ -516,7 +518,9 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                                 }
                             }
                         }
-                    if (turn.running || final != null) key(slot) {
+                    val first = turn.awaitingFirst && !OpheliaThread.isNotice(turn.uid) &&
+                        turn.uid == turns.firstOrNull { !OpheliaThread.isNotice(it.uid) }?.uid
+                    if (first || turn.stream.isNotBlank() || final != null) key(slot) {
                         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp),verticalAlignment = Alignment.Top) {
                             author()
                             val waiting = turn.running && turn.stream.isBlank()
