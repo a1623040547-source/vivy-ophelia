@@ -47,7 +47,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
     override fun execute(guide: SkillGuide, request: JSONObject) = guide.fail("unavailable")
 
     @Composable override fun Content(host: Main, port: RoomPort, zh: Boolean) {
-        OpheliaChat(host, port, zh) { writer, quote ->
+        OpheliaChat(host, port, zh) { writer, recent, quote ->
             val options = mutableStateOf<(@Composable () -> Unit)?>(null)
             host.pages.open(if (zh) "书架" else "Bookshelf", scroll = false, privateInput = true, action = {
                 options.value?.invoke()
@@ -59,7 +59,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                     }
                 }) {
                     host.pages.open(if (zh) "笔记与共享" else "Notes & sharing", scroll = false, privateInput = true) { archive ->
-                        Archive(host, zh, { entry ->
+                        Archive(host, zh, recent, { entry ->
                             if (archive.isShowing && port.current()) {
                                 quote(writer.quote(entry))
                                 archive.dismiss()
@@ -77,7 +77,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
         Text(if (zh) "在应用中打开 Ophelia 即可聊天。" else "Open Ophelia in Applications to chat.")
     }
 
-    @Composable private fun Archive(host: Main, zh: Boolean, quote: (OpheliaPage) -> Unit, close: () -> Unit) {
+    @Composable private fun Archive(host: Main, zh: Boolean, recent: () -> List<NoteSource>, quote: (OpheliaPage) -> Unit, close: () -> Unit) {
         fun t(en: String, cn: String) = if (zh) cn else en
         val port = remember(host) { host.pages.top }
         val scope = rememberCoroutineScope()
@@ -89,6 +89,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
         val index = rememberLazyListState()
         var book by remember { mutableStateOf<OpheliaBook?>(null) }
         var pages by remember { mutableStateOf(emptyList<OpheliaPage>()) }
+        var picking by remember { mutableStateOf(false) }
         var reading by remember { mutableStateOf<OpheliaPage?>(null) }
         var earlier by remember { mutableStateOf(emptyList<OpheliaPage>()) }
         var summarizing by remember { mutableStateOf(false) }
@@ -146,12 +147,13 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
         val back by rememberUpdatedState<() -> Unit>({
             when {
                 busy -> Unit
+                picking -> picking = false
                 editing && changed -> discard = true
                 editing -> leaveEditor()
                 else -> { earlier = emptyList(); reading = null; error = "" }
             }
         })
-        val intercept = editing || page != null
+        val intercept = picking || editing || page != null
         DisposableEffect(port, intercept) {
             val handler: () -> Unit = { back() }
             if (intercept && port != null) port.onBack = handler
@@ -168,6 +170,41 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
             }
             val button = ButtonDefaults.buttonColors(containerColor = Color(0xff352049), contentColor = Color.White)
             when {
+                picking -> {
+                    val options = recent().filter { item ->
+                        val id = OpheliaBook.pageId(item.room, item.uid)
+                        pages.none { it.id == id }
+                    }
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        item {
+                            Text(t("Save a reply", "收藏回复"), fontFamily = FontFamily.Serif, fontSize = 22.sp)
+                            Text(t("Tap to save your message and the final reply privately.",
+                                "轻点即可私存你的消息与最后一条回复。"), Modifier.padding(vertical = 12.dp),
+                                color = colors.onSurfaceVariant)
+                            if (options.isEmpty()) Text(t("No new replies here.", "暂无新回复。"))
+                        }
+                        items(options, key = { it.uid }) { item ->
+                            Column(Modifier.fillMaxWidth().clickable(enabled = !busy) {
+                                perform(t("Couldn’t save this reply.", "未能收藏这条回复。")) {
+                                    check(recent().any { it.room == item.room && it.uid == item.uid &&
+                                        it.question == item.question && it.answer == item.answer })
+                                    val saved = withContext(Dispatchers.IO) {
+                                        bookNow.keep(item.room, item.uid, item.question, item.answer)
+                                    }
+                                    pages = listOf(saved) + pages.filterNot { it.id == saved.id }
+                                    picking = false
+                                    reading = saved
+                                }
+                            }.padding(vertical = 16.dp)) {
+                                Text(item.question, fontFamily = FontFamily.Serif, fontSize = 19.sp,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(item.answer, Modifier.padding(top = 6.dp), color = colors.onSurfaceVariant,
+                                    maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                }
                 editing -> {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                         if (summarizing || page == null || page.isComparison) {
@@ -284,13 +321,23 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                         Text(t("What should Matsumoto know?", "想让松本了解什么？"), fontFamily = FontFamily.Serif, fontSize = 22.sp)
                         Text(t("Choose one design note to share. Your books and chats stay private.", "可选择一条设计偏好共享。书和对话仍然私密。"),
                             Modifier.padding(vertical = 16.dp), color = colors.onSurfaceVariant)
+                        if (recent().isNotEmpty()) TextButton({ picking = true }) {
+                            Text(t("From chat", "从对话选取"), color = violet)
+                        }
                         Button(onClick = { newNote() }, colors = button) { Text(t("Write a note", "写笔记")) }
                         TextButton(onClick = close) { Text(t("Back to bookshelf", "回到书架"), color = violet) }
                     }
                 }
                 else -> {
                     LazyColumn(Modifier.fillMaxWidth().weight(1f), state = index) {
-                        item { TextButton({ newNote() }) { Text(t("New design note", "新建设计笔记"), color = violet) } }
+                        item {
+                            Row {
+                                TextButton({ newNote() }) { Text(t("New design note", "新建设计笔记"), color = violet) }
+                                if (recent().isNotEmpty()) TextButton({ picking = true }) {
+                                    Text(t("From chat", "从对话选取"), color = violet)
+                                }
+                            }
+                        }
                         items(pages, key = { it.id }) { entry ->
                             Column(Modifier.fillMaxWidth().clickable { reading = entry }.padding(vertical = 18.dp)) {
                                 Text(date.format(Date(entry.updatedAt)), color = violet, fontSize = 14.sp)
