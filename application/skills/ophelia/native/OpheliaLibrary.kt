@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
@@ -33,6 +34,7 @@ import androidx.compose.ui.platform.TextToolbar
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
@@ -130,11 +132,32 @@ internal fun ShelfStatus(label: String, working: Boolean, action: (@Composable (
 }
 
 @Composable
+internal fun ReadingAction(title: String, detail: String, enabled: Boolean = true, icon: String? = null, open: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val accent = if (colors.surface.luminance() > .45f) Color(0xff583583) else Color(0xffd4b9fa)
+    HorizontalDivider(color = colors.onSurface.copy(alpha = .12f))
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = open)
+        .heightIn(min = 56.dp).padding(horizontal = 4.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) {
+            Glyph(icon, accent, Modifier.size(22.dp))
+            Spacer(Modifier.width(14.dp))
+        }
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(title, color = colors.onSurface.copy(alpha = if (enabled) 1f else .5f),
+                fontWeight = FontWeight.Medium, fontSize = 17.sp, lineHeight = 23.sp)
+            if (detail.isNotBlank()) Text(detail, color = colors.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp)
+        }
+        Glyph("arrow", accent, Modifier.size(18.dp).rotate(-90f))
+    }
+}
+
+@Composable
 internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
                          options: MutableState<(@Composable () -> Unit)?>, quote: (OpheliaQuote) -> Unit, archive: () -> Unit) {
     fun t(en: String, cn: String) = if (zh) cn else en
     val scope = rememberCoroutineScope()
-    val workspace = if (writer.hostProject) "Vivy" else {
+    val workspace = if (writer.hostProject) "" else {
         val target = skillTarget(host) ?: return
         val project = target.optString("projectName").ifBlank { t("Current project", "当前工程") }
         val folder = target.optString("root").trimEnd('/')
@@ -188,40 +211,43 @@ internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
             count > 0 -> if (zh) "共 $count 本" else if (count == 1) "1 book" else "$count books"
             else -> ""
         }
-        val shelf = t("Workspace · $workspace", "工作空间 · $workspace")
-        ShelfStatus(if (status.isBlank()) shelf else "$shelf · $status", busy) {
+        // A project distinction matters off the main shelf. Idle counts need no status bar.
+        val label = listOf(workspace, status.takeIf { stage != Stage.IDLE || notice.isNotEmpty() || books == null }.orEmpty())
+            .filter { it.isNotBlank() }.joinToString(" · ")
+        if (label.isNotBlank() || busy) ShelfStatus(label, busy) {
             if (notice.isNotEmpty()) TextButton({ update() }) { Text(t("Refresh", "刷新")) }
             else if (retry) TextButton({ request = false }) { Text(t("Try again", "重试")) }
+        }
+        val notes: @Composable () -> Unit = {
+            ReadingAction(t("Personal notes", "个人笔记"), t("Private unless shared", "仅主动分享的偏好可见"),
+                icon = "file", open = archive)
         }
         books?.let { list ->
             if (list.isEmpty()) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center) {
+                    verticalArrangement = Arrangement.Top) {
+                    Spacer(Modifier.height(24.dp))
                     OpenBook()
                     Spacer(Modifier.height(24.dp))
-                    Text(t("No books here yet", "这里还没有书"), fontFamily = FontFamily.Serif,
+                    Text(t("Your first chapter", "第一章"), fontFamily = FontFamily.Serif,
                         fontSize = 24.sp, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(10.dp))
                     Text(if (auto) t("When a theme emerges in our conversations, I’ll write about it here.",
                         "当我们聊出一个共同的主题，我会在这里写下它。")
-                        else t("I can follow a thread through our conversations and turn it into a book.",
+                        else t("I can look back through our conversations for a theme worth writing about.",
                             "我可以把我们聊过的同一个话题，慢慢写成一本书。"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 22.sp, textAlign = TextAlign.Center)
                     if (!auto && !retry) {
                         Spacer(Modifier.height(18.dp))
                         FilledTonalButton(onClick = { request = false }, enabled = !busy) {
-                            Text(t("Explore recent conversations", "回顾最近的对话"))
+                            Text(t("Review recent conversations", "回顾最近的对话"))
                         }
                     }
                     Spacer(Modifier.height(24.dp))
-                    Text(t("Looking for a book? Return to its workspace in Vivy and reopen Ophelia.",
-                        "要找回以前的书，请在 Vivy 切回原来的工作空间，再打开 Ophelia。"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-                        textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(42.dp))
+                    notes()
                 }
-            } else VolumeGrid(list, zh, Modifier.weight(1f), open = { volume ->
+            } else VolumeGrid(list, zh, Modifier.weight(1f), footer = notes, open = { volume ->
                 host.pages.open(volume.title, scroll = false, paged = true, privateInput = true) { page ->
                     DisposableEffect(page) {
                         page.titleContent = {
@@ -268,10 +294,6 @@ internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
                         { Text(t("Review recent conversations", "整理最近的对话")) },
                         { expanded = false; request = false }, enabled = !busy)
                 }
-                DropdownMenuItem({ Text(t("Notes & sharing", "笔记与共享")) }, {
-                    expanded = false
-                    archive()
-                })
             }
         }
     }
@@ -295,7 +317,7 @@ internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
 
 @Composable
 internal fun VolumeGrid(list: List<OpheliaVolume>, zh: Boolean, modifier: Modifier,
-                        open: (OpheliaVolume) -> Unit) {
+                        open: (OpheliaVolume) -> Unit, footer: (@Composable () -> Unit)? = null) {
     val scale = LocalDensity.current.fontScale.coerceIn(1f, 2f)
     LazyVerticalGrid(columns = GridCells.Adaptive(126.dp * scale), modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(22.dp),
@@ -335,6 +357,7 @@ internal fun VolumeGrid(list: List<OpheliaVolume>, zh: Boolean, modifier: Modifi
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        if (footer != null) item(span = { GridItemSpan(maxLineSpan) }) { footer() }
     }
 }
 

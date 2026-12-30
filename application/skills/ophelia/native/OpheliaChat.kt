@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -408,8 +409,9 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
         @Composable fun reply(text: String) {
             Row(Modifier.padding(end = 10.dp, bottom = 10.dp)) {
                 author()
-                Column(Modifier.background(accent.copy(alpha = .055f), RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp)) { port.AssistantReply(text) }
+                Column(Modifier.weight(1f,fill=false).background(accent.copy(alpha = .055f), RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp)) { SelectionContainer { port.AssistantReply(text) } }
+                RoomReplyCopy(text, zh, accent, Modifier.align(Alignment.Bottom))
             }
         }
         // The toolbar lives in a separate composition slot. Observe room readiness there.
@@ -467,7 +469,9 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                             Box(Modifier.weight(1f,fill=false)
                                 .background(accent.copy(.055f), RoundedCornerShape(4.dp,18.dp,18.dp,18.dp))
                                 .then(if(waiting) Modifier else Modifier.padding(horizontal = 14.dp,vertical = 10.dp))) {
-                                port.PacedReply(final?.text ?: turn.stream,slot,turn.running) {
+                                if (!turn.running && final != null) {
+                                    SelectionContainer { port.AssistantReply(final.text) }
+                                } else port.PacedReply(final?.text ?: turn.stream,slot,turn.running) {
                                 val pulse = rememberInfiniteTransition(label = "Reply")
                                 val step = pulse.animateFloat(0f, 3f, infiniteRepeatable(
                                     tween(1150, easing = LinearEasing)), label = "Dots")
@@ -482,6 +486,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                                 }
                                 }
                             }
+                            if (!turn.running && final != null) RoomReplyCopy(final.text, zh, accent, Modifier.align(Alignment.Bottom))
                             if (turn.running && roomId != null && turn.job.isNotEmpty()) {
                                 IconButton(onClick = { port.stopAgent(roomId, turn.uid, turn.job) },
                                     modifier = Modifier.semantics { contentDescription = t("Stop this reply", "停止这条回复") }) {
