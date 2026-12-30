@@ -46,7 +46,7 @@ private const val voice = "You are Ophelia. Help someone notice what matters to 
 private data class Exchange(val uid: String, val goal: String, val status: String, val job: String,
                             val stream: String, val lines: List<OpheliaLine> = emptyList(), val cited: String = "",
                             val install: OpheliaInstall? = null, val receiptText: String = "",
-                            val issue: String = "", val awaitingFirst: Boolean = false) {
+                            val issue: String = "", val awaitingFirst: Boolean = false, val foreground: Boolean = false) {
     val retryable get() = status in setOf("Interrupted", "Paused", "Provider failed", "Failed")
     val running get() = status == "Running"
     val finished get() = status in setOf("Completed", "Answered", "Activated", "Draft saved", "Exported")
@@ -72,7 +72,8 @@ private fun JSONObject.exchange(uid: String, before: Exchange?): Exchange {
     return Exchange(uid, getString("goal"), status, job, current, lines, optString("deliveryReply"),
         install, if (receipt != null) text else "", optString("connectionIssue"),
         status == "Running" && optBoolean("foregroundActive") && lines.isEmpty() && current.isBlank() &&
-            receipt == null && (before?.job != job || before.awaitingFirst))
+            receipt == null && (before?.job != job || before.awaitingFirst),
+        status == "Running" && optBoolean("foregroundActive"))
 }
 
 @Composable
@@ -492,6 +493,10 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
         } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true) {
             items(turns, key = { it.uid }) { turn ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                    val first = turn.awaitingFirst && !OpheliaThread.isNotice(turn.uid) &&
+                        turn.uid == turns.firstOrNull { !OpheliaThread.isNotice(it.uid) }?.uid
+                    port.SentTurn(roomId,turn.uid,turn.job,turn.foreground && !first && turn.stream.isBlank(),
+                        t("Stop this reply", "停止这条回复")) {
                     val labels = transfer?.takeIf { it.matches(roomId, turn.uid) }?.names.orEmpty()
                     if (roomId != null && turn.job.isNotEmpty()) {
                         port.SentAttachments(roomId, turn.uid, zh) { TransferLabels(labels) }
@@ -501,8 +506,9 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                         overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.labelMedium)
                     if (!OpheliaThread.isNotice(turn.uid) && turn.goal.isNotBlank()) Text(turn.goal, Modifier.align(Alignment.End)
-                        .fillMaxWidth(.86f).wrapContentWidth(Alignment.End)
+                        .wrapContentWidth(Alignment.End)
                         .background(colors.surfaceVariant, RoundedCornerShape(20.dp)).padding(14.dp, 10.dp))
+                    }
                     Spacer(Modifier.height(14.dp))
                     val slot = turn.job + "/final"
                     for (line in turn.lines) if(line.id != slot) key(line.id) { reply(line.text) }
@@ -518,8 +524,6 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                                 }
                             }
                         }
-                    val first = turn.awaitingFirst && !OpheliaThread.isNotice(turn.uid) &&
-                        turn.uid == turns.firstOrNull { !OpheliaThread.isNotice(it.uid) }?.uid
                     if (first || turn.stream.isNotBlank() || final != null) key(slot) {
                         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp),verticalAlignment = Alignment.Top) {
                             author()
