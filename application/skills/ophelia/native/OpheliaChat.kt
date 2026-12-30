@@ -379,18 +379,23 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
         transfer?.moving(roomId, last.uid, shareId) == true
     val editable = !moving && thread?.pending == "" && !sending && !error && last?.status != "Unsent"
     val canSend = editable && ready && occupied < 2 && (draft.isNotBlank() || shareId.isNotEmpty()) && draft.length <= 1600
-    Column(Modifier.fillMaxSize()) {
+    // One reading measure for the transcript and composer. Keep the illustration
+    // at 32dp while reserving an entire touch target beside the reply.
+    val gutter = 48.dp
+    Column(Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = 560.dp).fillMaxSize()) {
         val art = remember(host) { host.skills.library.installed().firstOrNull { it.id == "ophelia" }?.icon }
-        @Composable fun portrait(modifier: Modifier) {
+        @Composable fun portrait(modifier: Modifier, inset: Boolean = false) {
             Box(modifier.clickable(enabled=roomId != null, role=Role.Button) { showBook() }
                 .semantics { contentDescription = t("Open Ophelia’s bookshelf", "打开奥菲莉娅的书架") }) {
-                SkillIcon(art,"Ophelia",Modifier.fillMaxSize())
+                SkillIcon(art,"Ophelia",Modifier.then(if (inset) Modifier.padding(8.dp) else Modifier).fillMaxSize())
             }
+        }
+        @Composable fun author() {
+            portrait(Modifier.size(gutter), inset = true)
         }
         @Composable fun reply(text: String) {
             Row(Modifier.padding(end = 10.dp, bottom = 10.dp)) {
-                portrait(Modifier.padding(top = 4.dp).size(32.dp))
-                Spacer(Modifier.width(8.dp))
+                author()
                 Column(Modifier.background(accent.copy(alpha = .055f), RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp))
                     .padding(horizontal = 14.dp, vertical = 10.dp)) { port.AssistantReply(text) }
             }
@@ -433,18 +438,19 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                     for (line in turn.lines) if(line.id != slot) key(line.id) { reply(line.text) }
                     val final = turn.lines.lastOrNull { it.id == slot }
                     if (!turn.running && roomId != null && turn.job.isNotEmpty())
-                        port.DeliveredDocuments(roomId, turn.uid, zh) { item ->
-                            if (sending || thread?.room != roomId || !port.current()) false
-                            else {
-                                quote = null
-                                reference = item
-                                true
+                        Column(Modifier.padding(start = gutter)) {
+                            port.DeliveredDocuments(roomId, turn.uid, zh) { item ->
+                                if (sending || thread?.room != roomId || !port.current()) false
+                                else {
+                                    quote = null
+                                    reference = item
+                                    true
+                                }
                             }
                         }
                     if (turn.running || final != null) key(slot) {
                         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp),verticalAlignment = Alignment.Top) {
-                            portrait(Modifier.padding(top = 4.dp).size(32.dp))
-                            Spacer(Modifier.width(8.dp))
+                            author()
                             val waiting = turn.running && turn.stream.isBlank()
                             Box(Modifier.weight(1f,fill=false)
                                 .background(accent.copy(.055f), RoundedCornerShape(4.dp,18.dp,18.dp,18.dp))
