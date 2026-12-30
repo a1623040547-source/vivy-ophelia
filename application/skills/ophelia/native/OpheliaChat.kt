@@ -329,10 +329,13 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
 
     // The host checks the submitting mount. Old unbound orders stay readable
     // without replaying them as newly completed work after an upgrade.
-    val orderReady = ready && !sending && thread?.pending == ""
-    LaunchedEffect(port, roomId, projectKey, orderReady, refresh) {
-        if (roomId == null || !orderReady) return@LaunchedEffect
+    // Stay subscribed during admission so a delegate can offer a follow-up.
+    // Defer consuming its receipt until the originating message is durable.
+    val orderReady by rememberUpdatedState(ready && !sending && thread?.pending == "")
+    LaunchedEffect(port, roomId, projectKey, refresh) {
+        if (roomId == null) return@LaunchedEffect
         port.orderEvents(roomId).collect { event ->
+            snapshotFlow { orderReady }.first { it }
             val origin = event.getString("sourceUid")
             val state = thread ?: return@collect
             if (state.room != roomId || origin !in state.ids || state.pending.isNotEmpty()) return@collect
