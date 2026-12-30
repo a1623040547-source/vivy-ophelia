@@ -27,7 +27,29 @@ internal class OpheliaWriter(private val host: Main, private val port: RoomPort,
         return result
     }
 
-    suspend fun books() = local { shelf, _ -> shelf.books() }
+    // Resolve the private file and wait for its initial disk read on the shelf IO
+    // dispatcher. Subsequent reads hit memory and apply() queues writes in order.
+    private val preferences by lazy {
+        host.getSharedPreferences("ophelia.reading", 0).also { it.contains("size") }
+    }
+
+    class Reading(private val prefs: android.content.SharedPreferences, private val id: String) {
+        val size get() = prefs.getInt("size", 18).coerceIn(16, 24)
+        val relaxed get() = prefs.getBoolean("relaxed", false)
+        val anchor get() = ReadingAnchor(prefs.getInt("$id.chapter", 0), prefs.getInt("$id.offset", 0))
+        fun move(chapter: Int, offset: Int) {
+            prefs.edit().putInt("$id.chapter", chapter).putInt("$id.offset", offset).apply()
+        }
+        fun style(size: Int, relaxed: Boolean) {
+            prefs.edit().putInt("size", size).putBoolean("relaxed", relaxed).apply()
+        }
+    }
+
+    fun reading(id: String) = Reading(preferences, id)
+    suspend fun books() = local { shelf, _ ->
+        preferences
+        shelf.books()
+    }
     suspend fun automatic() = local { shelf, _ -> shelf.automatic() }
     suspend fun automatic(enabled: Boolean) = local { shelf, thread -> shelf.automatic(enabled, thread.ids) }
     suspend fun deny(volume: OpheliaVolume) = local { shelf, _ -> shelf.change(volume, null) }

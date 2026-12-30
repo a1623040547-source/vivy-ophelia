@@ -2,7 +2,6 @@ package app.vivy.android
 
 import androidx.compose.foundation.*
 import androidx.compose.animation.core.*
-import androidx.compose.ui.platform.LocalContext
 import app.vivy.android.OpheliaWriter.Stage
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -212,7 +211,7 @@ internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
                         }
                         onDispose { page.titleContent = null }
                     }
-                    VolumeReader(volume, zh) { change ->
+                    VolumeReader(volume, zh, remember(volume.id) { writer.reading(volume.id) }) { change ->
                         if (change == null) writer.deny(volume) else writer.correct(volume,change)
                         if (page.isShowing) page.dismiss()
                         update()
@@ -314,15 +313,13 @@ private data class Leaf(val chapter: Int, val layout: TextLayoutResult, val from
                         val top: Float, val bottom: Float)
 
 @Composable
-internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, save: suspend (String?) -> Unit) {
+internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWriter.Reading? = null, save: suspend (String?) -> Unit) {
     fun t(en: String, cn: String) = if (zh) cn else en
     val scope = rememberCoroutineScope()
     val paper = MaterialTheme.colorScheme.surface
     val ink = MaterialTheme.colorScheme.onSurface
-    val context = LocalContext.current
-    val prefs = remember(context) { context.getSharedPreferences("ophelia.reading", 0) }
-    var type by remember { mutableIntStateOf(prefs.getInt("size", 18).coerceIn(16,24)) }
-    var leading by remember { mutableStateOf(prefs.getBoolean("relaxed", false)) }
+    var type by remember { mutableIntStateOf(reading?.size ?: 18) }
+    var leading by remember { mutableStateOf(reading?.relaxed ?: false) }
     var immersive by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
@@ -334,8 +331,8 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, save: suspend (Strin
     val chapters = remember(book.text) { chapters(book.text) }
     val measurer = rememberTextMeasurer()
     var folio by remember { mutableStateOf("") }
-    var chapter by remember(book.id) { mutableIntStateOf(prefs.getInt(book.id+".chapter",0).coerceIn(0,chapters.lastIndex.coerceAtLeast(0))) }
-    var offset by remember(book.id) { mutableIntStateOf(prefs.getInt(book.id+".offset",0).coerceAtLeast(0)) }
+    var chapter by remember(book.id) { mutableIntStateOf((reading?.anchor?.chapter ?: 0).coerceIn(0,chapters.lastIndex.coerceAtLeast(0))) }
+    var offset by remember(book.id) { mutableIntStateOf((reading?.anchor?.offset ?: 0).coerceAtLeast(0)) }
     fun apply(change: String?) {
         if (busy) return
         busy = true
@@ -399,7 +396,7 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, save: suspend (Strin
                         if (index != previous) {
                             chapter = pages[index].chapter
                             offset = pages[index].from
-                            prefs.edit().putInt(book.id+".chapter",chapter).putInt(book.id+".offset",offset).apply()
+                            reading?.move(chapter, offset)
                             previous = index
                         }
                         folio = "${index + 1} / ${pages.size}"
@@ -471,14 +468,14 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, save: suspend (Strin
         title = { Text(t("Reading", "阅读"), fontFamily = FontFamily.Serif) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                fun resize(size: Int) { type = size; prefs.edit().putInt("size", size).apply() }
+                fun resize(size: Int) { type = size; reading?.style(size, leading) }
                 IconButton({ resize(type-2) }, Modifier.semantics { contentDescription = t("Smaller text", "缩小字号") }, enabled = type > 16) { Text("A−") }
                 Text("$type", Modifier.weight(1f), textAlign = TextAlign.Center, fontFamily = FontFamily.Serif, fontSize = type.sp)
                 IconButton({ resize(type+2) }, Modifier.semantics { contentDescription = t("Larger text", "放大字号") }, enabled = type < 24) { Text("A+") }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(t("Extra line spacing", "宽松行距"), Modifier.weight(1f))
-                Switch(leading, { leading = it; prefs.edit().putBoolean("relaxed", it).apply() })
+                Switch(leading, { leading = it; reading?.style(type, it) })
             }
             Text(t("Tap the middle of the page to hide or show the tools.", "轻点页面中央隐藏或显示工具。"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 21.sp)
