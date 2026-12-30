@@ -105,13 +105,14 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
         roomId?.let { OpheliaWriter(host, port, it, scope) }
     }
     var quote by remember(port, roomId) { mutableStateOf<OpheliaQuote?>(null) }
+    var reference by remember(port, roomId, projectKey) { mutableStateOf<RoomDocument?>(null) }
     fun showBook() {
         val room = thread?.room ?: return
         if (!port.attachedHere()) return
         val project = port.projectKey
         openingBlocked = true
         book(writer ?: return) { entry ->
-            if (port.current()) quote = OpheliaQuote.select(room, project, entry)
+            if (port.current()) { reference = null; quote = OpheliaQuote.select(room, project, entry) }
         }
     }
     val loading = remember { JSONObject() }
@@ -261,6 +262,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
     fun send(retry: Exchange? = null) {
         val state = thread ?: return
         if (sending || !port.attachedHere() || !ready || state.pendingQuote) return
+        val document = if (retry == null) reference else null
         val selected = if (retry == null) quote else null
         val project = port.projectKey
         val revision = state.revisionFor(shareId, retry?.uid) ?: return
@@ -280,7 +282,14 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                     val rows = checkNotNull(files).getJSONArray("attachments")
                     List(rows.length()) { rows.getJSONObject(it).getString("name") }
                 }
-                val data = if (selected == null) {
+                val data = if (document != null) try {
+                    check(document.uid in state.ids)
+                    port.citation(state.room, document)
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) {
+                    if (port.attachedHere()) host.message(t("Delivery unavailable or changed. Remove the reference or select it again.", "交付物已变化或不可用，请移除引用或重新选择。"))
+                    return@launch
+                } else if (selected == null) {
                     when (state.preceding(retry?.uid)) {
                         null -> ""
                         "" -> opening?.guidance().orEmpty()
@@ -296,13 +305,14 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                 }
                 if (!port.attachedHere()) return@launch
                 val next = if (retry == null) withContext(Dispatchers.IO) {
-                    state.begin(host.noBackupFilesDir, goal, revision, quoted = selected != null)
+                    state.begin(host.noBackupFilesDir, goal, revision, quoted = selected != null || document != null)
                 } else state
                 val uid = next.ids.last()
                 if (names.isNotEmpty()) transfer = OpheliaTransfer(next.room, uid, revision, names)
                 if (retry?.status == "Unsent") turns[0] = retry.copy(status = "Running")
                 if (retry == null) {
                     thread = next
+                    reference = null
                     quote = null
                     draft = ""
                     turns.add(0, Exchange(uid, goal, "Running", "", ""))
@@ -412,7 +422,14 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                     for (line in turn.lines) if(line.id != slot) key(line.id) { reply(line.text) }
                     val final = turn.lines.lastOrNull { it.id == slot }
                     if (!turn.running && roomId != null && turn.job.isNotEmpty())
-                        port.DeliveredDocuments(roomId, turn.uid, zh)
+                        port.DeliveredDocuments(roomId, turn.uid, zh) { item ->
+                            if (sending || thread?.room != roomId || !port.current()) false
+                            else {
+                                quote = null
+                                reference = item
+                                true
+                            }
+                        }
                     if (turn.running || final != null) key(slot) {
                         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp),verticalAlignment = Alignment.Top) {
                             portrait(Modifier.padding(top = 4.dp).size(32.dp))
@@ -496,6 +513,16 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                 Text(t("Attachments changed. Edit the message to review them.", "附件已更改，请编辑消息并检查附件。"),
                     color = colors.error)
             else port.AttachmentStrip(roomId, files, zh, editable && ready)
+        }
+        reference?.let { item ->
+            Row(Modifier.fillMaxWidth().background(colors.surfaceVariant, RoundedCornerShape(14.dp)),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(t("Replying to ", "回复 ") + item.ref.kind.substringAfter(" · "),
+                    Modifier.weight(1f).padding(12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                IconButton({ reference = null }, enabled = !sending, modifier = Modifier.semantics {
+                    contentDescription = t("Remove reference", "移除引用")
+                }) { Glyph("close", colors.onSurfaceVariant, Modifier.size(18.dp)) }
+            }
         }
         quote?.let { selected ->
             var expanded by remember(selected) { mutableStateOf(true) }
