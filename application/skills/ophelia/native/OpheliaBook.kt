@@ -26,9 +26,23 @@ internal class OpheliaQuote private constructor(
     private val room: String, private val project: String, val page: String, val revision: Long,
     val excerpt: String,
     private val volumeScope: String? = null,
-    private val section: Int = -1
+    private val section: Int = -1,
+    private val title: String = "",
+    private val heading: String = ""
 ) {
     val chapterNumber: Int? get() = if (section >= 0) section + 1 else null
+
+    // The compact sample is display-only. The exact selection is checked again at send.
+    val sample: String get() {
+        val body = if (heading.isNotEmpty()) excerpt.removePrefix(heading + "\n\n") else excerpt
+        return body.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
+    }
+
+    fun label(zh: Boolean): String {
+        val chapter = chapterNumber ?: return if (zh) "笔记 · 第 ${revision} 版" else "Note · v$revision"
+        val name = title.filterNot(Char::isISOControl).take(100).trimEnd { it.isHighSurrogate() }
+        return if (zh) "$name · 第 ${chapter} 章 · 第 ${revision} 版" else "$name · Ch. $chapter · v$revision"
+    }
 
     companion object {
         fun passage(room: String, project: String, host: Boolean, volume: OpheliaVolume,
@@ -36,8 +50,10 @@ internal class OpheliaQuote private constructor(
             require(project.isNotBlank() && visible.isNotBlank())
             val excerpt = visible.trim().take(2000).trimEnd { it.isHighSurrogate() }
             require(excerpt.isNotBlank() && excerpt in readable(volume, chapter))
+            val heading = chapters(volume.text)[chapter].takeIf { it.startsWith("## ") }
+                ?.substringBefore('\n')?.drop(3).orEmpty()
             return OpheliaQuote(room, project, volume.id, volume.revision, excerpt,
-                if (host) "host:vivy" else project, chapter)
+                if (host) "host:vivy" else project, chapter, volume.title, heading)
         }
 
         private fun readable(volume: OpheliaVolume, chapter: Int): String {

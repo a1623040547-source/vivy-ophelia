@@ -331,6 +331,8 @@ private fun testShelf(root: java.io.File) {
     check(passage.chapterNumber == 2)
     val sent = passage.data(root, room, "p")
     val selection = OpheliaQuote.passage(room, "p", false, two, 0, "Heading\n\nProse")
+    check(selection.sample == "Prose" && passage.sample == "Prose")
+    check(selection.label(false) == "Walking · Ch. 1 · v2" && passage.label(true).contains("第 2 章"))
     check(selection.data(root, room, "p").endsWith("Heading\n\nProse"))
     check(runCatching { OpheliaQuote.passage(room, "p", true, two, 0, "Prose").data(root, room, "p") }.isFailure)
     check(sent.contains("chapter 2") && sent.endsWith("\nProse") && !sent.contains("Heading"))

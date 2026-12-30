@@ -317,12 +317,12 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                     reference = null
                     quote = null
                     draft = ""
-                    turns.add(0, Exchange(uid, goal, "Running", "", "", cited = document?.ref?.kind?.substringAfter(" · ").orEmpty()))
+                    turns.add(0, Exchange(uid, goal, "Running", "", "", cited = selected?.label(zh) ?: document?.ref?.kind?.substringAfter(" · ").orEmpty()))
                     list.scrollToItem(0)
                 }
                 val accepted = retry?.status == "Unsent" && port.agentTurn(next.room, uid) != null
                 admissionFailed = !accepted && port.sendAgent(next.room, uid, goal, data,
-                    retry?.job.orEmpty(), shareId = revision, persona = voice, delivery = document) == null
+                    retry?.job.orEmpty(), shareId = revision, persona = voice, delivery = document, citationLabel = selected?.label(zh)) == null
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { admissionFailed = true }
             finally { refresh++; sending = false }
@@ -541,21 +541,8 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
             }
         }
         quote?.let { selected ->
-            val chapter = selected.chapterNumber
-            var expanded by remember(selected) { mutableStateOf(chapter == null) }
-            Row(Modifier.fillMaxWidth().background(colors.surfaceVariant, RoundedCornerShape(14.dp)),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).clickable { expanded = !expanded }.padding(12.dp)) {
-                    Text(if (chapter != null) t("Chapter $chapter · Next message", "第 ${chapter} 章 · 下条消息") else t("Excerpt · v${selected.revision} · Next message", "我的书 · 第 ${selected.revision} 版 · 下条消息"),
-                        color = accent, style = MaterialTheme.typography.labelMedium)
-                    Text(selected.excerpt, if (expanded) Modifier.heightIn(max = 130.dp).verticalScroll(rememberScrollState()) else Modifier,
-                        maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
-                    if (expanded || chapter != null) Text(t("This excerpt goes to your connected model when you send. It can remain in chat history.",
-                        "发送时会将这段文字交给已连接的模型，内容可能保留在对话历史中。"), style = MaterialTheme.typography.bodySmall)
-                }
-                IconButton({ quote = null }, enabled = !sending, modifier = Modifier.semantics {
-                    contentDescription = t("Remove quote", "移除引用")
-                }) { Glyph("close", colors.onSurfaceVariant, Modifier.size(18.dp)) }
+            key(selected) {
+                QuotePreview(selected.label(zh), selected.sample, selected.excerpt, accent, zh, !sending) { quote = null }
             }
         }
         if (draft.length > 1500) Text("${draft.length} / 1600",
@@ -587,5 +574,35 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun QuotePreview(source: String, sample: String, excerpt: String, accent: Color,
+                         zh: Boolean, removable: Boolean, remove: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    var expanded by remember { mutableStateOf(false) }
+    val action = if (expanded) (if (zh) "收起" else "Collapse") else (if (zh) "展开" else "Expand")
+    Row(Modifier.fillMaxWidth().background(colors.surfaceVariant, RoundedCornerShape(14.dp)),
+        verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = action) {
+            expanded = !expanded
+        }.padding(start = 12.dp, top = 10.dp, bottom = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(source, Modifier.weight(1f), color = accent, style = MaterialTheme.typography.labelMedium,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(action, color = accent, style = MaterialTheme.typography.labelLarge)
+            }
+            Spacer(Modifier.height(4.dp))
+            if (expanded) Text(excerpt, Modifier.heightIn(max = 120.dp).verticalScroll(rememberScrollState()))
+            else Text(sample, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(4.dp))
+            Text(if (zh) "发送后，模型会收到摘录，聊天记录会保留这段文字。"
+                 else "Sent to your model with this message and kept in chat.",
+                color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
+        IconButton(remove, enabled = removable, modifier = Modifier.semantics {
+            contentDescription = if (zh) "移除引用" else "Remove quote"
+        }) { Glyph("close", colors.onSurfaceVariant, Modifier.size(18.dp)) }
     }
 }
