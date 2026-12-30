@@ -528,7 +528,8 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
         reference?.let { item ->
             Row(Modifier.fillMaxWidth().background(colors.surfaceVariant, RoundedCornerShape(14.dp)),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(t("Replying to ", "回复 ") + item.ref.kind.substringAfter(" · "),
+                Text(t("Replying to ", "回复 ") + item.ref.kind.substringAfter(" · ") +
+                    item.previewResult.let { if (it.isEmpty()) "" else " · $it" },
                     Modifier.weight(1f).padding(12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 IconButton({ reference = null }, enabled = !sending, modifier = Modifier.semantics {
                     contentDescription = t("Remove reference", "移除引用")
