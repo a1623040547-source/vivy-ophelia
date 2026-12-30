@@ -12,7 +12,7 @@ article{padding:12px 22px 40px}.center{text-align:center;padding:12px 0 32px}.ce
 .copy{align-self:flex-end;position:relative;margin-left:-7px;flex:none;width:48px;height:48px;color:#624d72;user-select:none}.copy svg{width:19px;height:19px}
 .copy output:not(:empty){position:absolute;right:2px;bottom:45px;background:#302137;color:#fff;padding:7px 10px;border-radius:10px;font-size:14px;width:max-content;max-width:208px;pointer-events:none}
 .draft{min-height:48px;display:flex;align-items:center;padding:10px 16px;color:#655d69;background:#f3f1f4;border-radius:25px}
-</style>
+.receipt{margin:10px 0 24px 37px;padding-left:12px;border-left:2px solid #937da3;line-height:1.5;color:#533b60;font-size:15px}.receipt-room{display:flex;flex-direction:column}.receipt-room article{padding:10px 14px;flex:1;display:flex;flex-direction:column;justify-content:flex-end}</style>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
 <symbol id="back" viewBox="0 0 24 24"><path d="M20 12H4m8-8-8 8 8 8"/></symbol>
 <symbol id="next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
@@ -45,7 +45,7 @@ article{padding:12px 22px 40px}.center{text-align:center;padding:12px 0 32px}.ce
 </article></section>
 <section data-screen="sources" id="sources"><article>
 <h2>Choose an exchange</h2><p>Preview before saving. Nothing here is in your notes yet.</p>
-<button class="row" data-action="preview"><span>What does “a little rusty” mean?<small>It means you’re out of practice.</small></span></button>
+<button class="row" data-action="preview"><span>What does “a little rusty” mean?<small>It means you’re <strong>out of practice</strong>.</small></span></button>
 <button class="row" data-action="preview"><span>I think better before the day fills up.<small>What would you like to keep that hour for?</small></span></button>
 </article></section>
 <section data-screen="preview" id="preview"><article>
@@ -68,10 +68,40 @@ article{padding:12px 22px 40px}.center{text-align:center;padding:12px 0 32px}.ce
 <div class="mine">And the next page?</div>
 <div class="reply" data-stream="true"><div class="bubble">On the way back, I…</div></div>
 <div class="draft">Message Ophelia</div>
+</article></section>
+<section class="receipt-room" data-screen="waiting" id="waiting"><article>
+<div class="mine">Please install the update.</div>
+<div class="receipt" role="status">Waiting for installation</div>
+<div class="draft">Message Ophelia</div>
+</article></section>
+<section class="receipt-room" data-screen="installing" id="installing"><article>
+<div class="mine">Please install the update.</div>
+<div class="receipt" role="status">Installation in progress</div>
+<div class="draft">Message Ophelia</div>
+</article></section>
+<section class="receipt-room" data-screen="checking" id="checking"><article>
+<div class="mine">Please install the update.</div>
+<div class="receipt" role="status">Checking the update</div>
+<div class="draft">Message Ophelia</div>
+</article></section>
+<section class="receipt-room" data-screen="cancelled" id="cancelled"><article>
+<div class="mine">Please install the update.</div>
+<div class="receipt" role="status">Installation cancelled.</div>
+<div class="draft">Message Ophelia</div>
+</article></section>
+<section class="receipt-room" data-screen="installFailed" id="installFailed"><article>
+<div class="mine">Please install the update.</div>
+<div class="receipt" role="status">Installation did not finish.</div>
+<div class="draft">Message Ophelia</div>
+</article></section>
+<section class="receipt-room" data-screen="verified" id="verified"><article>
+<div class="mine">Please install the update.</div>
+<div class="receipt" role="status">Vivy 1204 installed. Startup checks passed.</div>
+<div class="draft">Message Ophelia</div>
 </article></section></main>
 <footer>Design preview · Synthetic examples only. Chat, reading and model actions stop at the handoff. Reload to reset.</footer>
 <script type="application/json" id="spec">
-{"pages":[
+{"version":"1.1.0","pages":[
 {"id":"empty","state":"No books","components":["Bookshelf","Crescent illustration","Review","Notes entry"],"interactions":["review opens consent","private opens personal notes"],"constraints":["No permanent workspace label","Illustration scales to width"],"checks":["No conversation sent before consent","Notes accessible without generating a book"]},
 {"id":"shelf","state":"Two books","components":["Book grid","Options","Notes entry"],"interactions":["read opens a volume","private opens notes"],"constraints":["Two adaptive columns","Title wraps below cover"],"checks":["Both covers actionable","Preserve project scope"]},
 {"id":"private","state":"No saved notes","components":["Private scope","Source picker","Preference editor entry"],"interactions":["sources","write"],"constraints":["No default sharing"],"checks":["Chat remains separate","No selected source on entry"]},
@@ -79,13 +109,19 @@ article{padding:12px 22px 40px}.center{text-align:center;padding:12px 0 32px}.ce
 {"id":"preview","state":"Selected, unsaved","components":["Source","Response","Private save"],"interactions":["save","sources"],"constraints":["Recheck source identity before writing"],"checks":["Back discards selection","No preference inferred"]},
 {"id":"saved","state":"Private exchange","components":["Source label","Question","Typeset reply","Action rows"],"interactions":["quote","preference"],"constraints":["Stack actions vertically","Private by default"],"checks":["No clipped action","Quote populates draft only"]},
 {"id":"preference","state":"Unconfirmed","components":["Editable preference","Save"],"interactions":["confirm"],"constraints":["512 characters","No automatic sharing"],"checks":["Blank input cannot save","Separate source from user preference"]},
-{"id":"conversation","state":"Completed short and rich replies, streaming follow-up","components":["Selectable message body","Trailing copy icon","Transient inline status"],"interactions":["copy writes original reply including formatting","Long press selects a range","Retry after failure"],"constraints":["Completed nonblank replies only","48px square at lower trailing edge","No toolbar or scroll displacement","Selection excludes controls","Restore visible message ID and offset per room and project on re-entry when still in the loaded window"],"checks":["Preserve original Markdown and line breaks","Repeated taps reset status on the same message","Use ?copy=fail to simulate denial, ?copy=retry to fail once","No copy for streaming or user text","Status clears without dismissal"]}]}
+{"id":"conversation","state":"Completed short and rich replies, streaming follow-up","components":["Selectable message body","Trailing copy icon","Transient inline status"],"interactions":["copy writes original reply including formatting","Long press selects a range","Retry after failure"],"constraints":["Completed nonblank replies only","48px square at lower trailing edge","No toolbar or scroll displacement","Selection excludes controls","Restore visible message ID and offset per room and project on re-entry when still in the loaded window"],"checks":["Preserve original Markdown and line breaks","Repeated taps reset status on the same message","Use ?copy=fail to simulate denial, ?copy=retry to fail once","No copy for streaming or user text","Status clears without dismissal"]},
+{"id": "waiting", "state": "Awaiting install", "components": ["Turn status", "Composer"], "interactions": ["Read the current receipt", "Continue chatting"], "constraints": ["Separate from the assistant voice", "Do not expose installer controls"], "checks": ["No placeholder error", "Only a matching verified receipt may report success"]},
+{"id": "installing", "state": "Installing", "components": ["Turn status", "Composer"], "interactions": ["Read the current receipt", "Continue chatting"], "constraints": ["Separate from the assistant voice", "Do not expose installer controls"], "checks": ["No placeholder error", "Only a matching verified receipt may report success"]},
+{"id": "checking", "state": "Checking update", "components": ["Turn status", "Composer"], "interactions": ["Read the current receipt", "Continue chatting"], "constraints": ["Separate from the assistant voice", "Do not expose installer controls"], "checks": ["No placeholder error", "Only a matching verified receipt may report success"]},
+{"id": "cancelled", "state": "cancelled", "components": ["Turn status", "Composer"], "interactions": ["Read the current receipt", "Continue chatting"], "constraints": ["Separate from the assistant voice", "Do not expose installer controls"], "checks": ["No placeholder error", "Only a matching verified receipt may report success"]},
+{"id": "installFailed", "state": "failed", "components": ["Turn status", "Composer"], "interactions": ["Read the current receipt", "Continue chatting"], "constraints": ["Separate from the assistant voice", "Do not expose installer controls"], "checks": ["No placeholder error", "Only a matching verified receipt may report success"]},
+{"id": "verified", "state": "verified", "components": ["Turn status", "Composer"], "interactions": ["Read the current receipt", "Continue chatting"], "constraints": ["Separate from the assistant voice", "Do not expose installer controls"], "checks": ["No placeholder error", "Only a matching verified receipt may report success"]}]}
 </script>
 <script>
 const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)]
 const icon=k=>'<svg aria-hidden="true"><use href="#'+k+'"/></svg>'
 const titles=['Bookshelf','Bookshelf','Personal notes','From chat','Preview','Personal notes','Preference','Ophelia'],backs=['chat','chat','empty','private','sources','private','saved','empty']
-all('section').forEach((s,i)=>s.insertAdjacentHTML('afterbegin','<header><button aria-label="Back" data-action="'+backs[i]+'">'+icon('back')+'</button>'+titles[i]+(i<2?'<button aria-label="Shelf options" data-action="options">•••</button>':'')+'</header>'))
+all('section').forEach((s,i)=>s.insertAdjacentHTML('afterbegin','<header><button aria-label="Back" data-action="'+(backs[i]||'chat')+'">'+icon('back')+'</button>'+(titles[i]||'Ophelia')+(i<2?'<button aria-label="Shelf options" data-action="options">•••</button>':'')+'</header>'))
 all('.link').forEach(d=>d.innerHTML='<button class="row" data-action="private">'+icon('notes')+'<span>Personal notes<small>Private unless shared</small></span></button>')
 all('.row').forEach(b=>b.insertAdjacentHTML('beforeend',icon('next')))
 function size(n){document.body.style.setProperty('--w',n+'px');document.body.style.setProperty('--h',n===320?'568px':n===430?'830px':'740px');all('nav button').forEach(b=>b.setAttribute('aria-pressed',Number(b.textContent)===n))}
@@ -121,8 +157,8 @@ document.onclick=e=>{
  if(b.closest('nav'))return size(+b.textContent)
  const s=b.closest('section');s.querySelector('aside')?.remove()
  if(a==='dismiss')return
- if(a==='preview'){$('#question').textContent=b.querySelector('span').firstChild.nodeValue;$('#answer').textContent=b.querySelector('small').textContent}
- if(a==='save'){$('#saved h2').textContent=$('#question').textContent;$('#saved blockquote').textContent=$('#answer').textContent;a='saved'
+ if(a==='preview'){$('#question').textContent=b.querySelector('span').firstChild.nodeValue;$('#answer').replaceChildren(...b.querySelector('small').cloneNode(true).childNodes)}
+ if(a==='save'){$('#saved h2').textContent=$('#question').textContent;$('#saved blockquote').replaceChildren(...$('#answer').cloneNode(true).childNodes);a='saved'
  const list=$('#private article')
  if(!list.querySelector('.record'))list.insertAdjacentHTML('afterbegin','<button class="row record" data-action="record"><span></span>'+icon('next')+'</button>')
  list.querySelector('.record span').textContent=$('#question').textContent
