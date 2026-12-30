@@ -329,6 +329,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
     }
 
     @Composable private fun Passage(entry: OpheliaPage, violet: Color, zh: Boolean) {
+        fun t(en: String, cn: String) = if (zh) cn else en
         SelectionContainer {
             Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 32.dp)) {
                 if (entry.isComparison) {
