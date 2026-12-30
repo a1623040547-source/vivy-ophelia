@@ -8,7 +8,7 @@ import org.json.JSONObject
 /** A bounded editorial pass, independent of chat admission. No tools, shares or workspace writes. */
 internal class OpheliaWriter(private val host: Main, private val port: RoomPort, private val room: String, private val scope: CoroutineScope) {
     private val project = port.projectKey
-    private val hostProject = port.hostWorkspace
+    val hostProject = port.hostWorkspace
 
     private suspend fun <T> local(block: (OpheliaShelf, OpheliaThread) -> T): T {
         check(port.current() && port.projectKey == project)

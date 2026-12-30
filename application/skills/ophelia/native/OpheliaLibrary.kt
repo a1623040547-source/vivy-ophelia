@@ -131,6 +131,17 @@ internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
                          options: MutableState<(@Composable () -> Unit)?>, archive: ((Set<String>) -> Unit) -> Unit) {
     fun t(en: String, cn: String) = if (zh) cn else en
     val scope = rememberCoroutineScope()
+    val workspace = if (writer.hostProject) "Vivy" else {
+        val target = skillTarget(host) ?: return
+        val project = target.optString("projectName").ifBlank { t("Current project", "当前工程") }
+        val folder = target.optString("root").trimEnd('/')
+        val location = when {
+            target.optString("path").startsWith("/local/") -> t("On device", "本机")
+            target.optString("path").startsWith("/shared/") -> t("Shared", "共享")
+            else -> ""
+        }
+        listOf(location, project, target.optString("distinguish"), folder).filter { it.isNotBlank() }.joinToString(" · ")
+    }
     var books by remember { mutableStateOf<List<OpheliaVolume>?>(null) }
     var excerpts by remember { mutableStateOf<Boolean?>(false) }
     var auto by remember { mutableStateOf(false) }
@@ -180,7 +191,8 @@ internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
             count > 0 -> if (zh) "共 $count 本" else if (count == 1) "1 book" else "$count books"
             else -> ""
         }
-        ShelfStatus(status, busy) {
+        val shelf = t("Workspace · $workspace", "工作空间 · $workspace")
+        ShelfStatus(if (status.isBlank()) shelf else "$shelf · $status", busy) {
             if (notice.isNotEmpty()) TextButton({ update() }) { Text(t("Refresh", "刷新")) }
             else if (retry) TextButton({ request = false }) { Text(t("Try again", "重试")) }
         }
@@ -191,7 +203,7 @@ internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
                     verticalArrangement = Arrangement.Center) {
                     OpenBook()
                     Spacer(Modifier.height(24.dp))
-                    Text(t("Before the first chapter", "第一章之前"), fontFamily = FontFamily.Serif,
+                    Text(t("No books here yet", "这里还没有书"), fontFamily = FontFamily.Serif,
                         fontSize = 24.sp, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(10.dp))
                     Text(if (auto) t("When a theme emerges in our conversations, I’ll write about it here.",
@@ -205,6 +217,11 @@ internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
                             Text(t("Explore recent conversations", "回顾最近的对话"))
                         }
                     }
+                    Spacer(Modifier.height(24.dp))
+                    Text(t("Looking for a book? Return to its workspace in Vivy and reopen Ophelia.",
+                        "要找回以前的书，请在 Vivy 切回原来的工作空间，再打开 Ophelia。"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center)
                     Spacer(Modifier.height(42.dp))
                 }
             } else VolumeGrid(list, zh, Modifier.weight(1f), open = { volume ->
@@ -263,8 +280,8 @@ internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
     request?.let { ongoing ->
         AlertDialog(onDismissRequest = { request = null },
             title = { Text(if (ongoing) t("Allow automatic chapters?", "允许自动续写？") else t("Look for a chapter?", "试着写一章？")) },
-            text = { Text(t("Your selected model receives up to six of your recent messages, recent book titles and first chapter headings. No attachments. Usage may count toward your plan.",
-                "Ophelia 会把你在这里说过的最近至多六条消息和近期书名、首章标题发给所选模型，可能消耗额度。不发送附件。") +
+            text = { Text(t("Your selected model receives up to six of your recent messages from this project, plus recent book titles and first chapter headings from this shelf. No attachments. Usage may count toward your plan.",
+                "Ophelia 会把你在当前工程说过的最近至多六条消息和本书架的近期书名、首章标题发给所选模型，可能消耗额度。不发送附件。") +
                 if (ongoing) t("\n\nThis repeats as you chat. Turn it off in Shelf options.", "\n\n你继续聊天时将自动整理，可随时在此关闭。") else "") },
             confirmButton = { TextButton(onClick = {
                 request = null
