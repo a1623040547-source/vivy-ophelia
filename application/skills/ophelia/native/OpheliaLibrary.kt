@@ -333,7 +333,6 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWrit
     var immersive by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
     var jump by remember(book.id) { mutableIntStateOf(-1) }
-    var selection by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf("") }
     var sectionIndex by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
@@ -417,9 +416,9 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWrit
                 }
                 HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { index ->
                     val page = pages[index]
-                    val passage = page.layout.layoutInput.text.text.substring(page.from, page.to)
+                    val passage = page.layout.layoutInput.text.subSequence(page.from, page.to)
                     Box(Modifier.fillMaxSize().padding(horizontal = margin).clipToBounds().pointerInput(index, passage) {
-                        detectTapGestures(onLongPress = { selection = passage }) {
+                        detectTapGestures {
                             when {
                                 it.x < size.width * .32f -> go(index - 1)
                                 it.x > size.width * .68f -> go(index + 1)
@@ -427,10 +426,9 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWrit
                             }
                         }
                     }) {
-                        Canvas(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                            .height(with(density) { (page.bottom-page.top).toDp() })
-                            .clipToBounds().semantics { contentDescription = passage }) {
-                            drawText(page.layout, topLeft = Offset(0f, -page.top))
+                        SelectionContainer {
+                            Text(passage, Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                                style = page.layout.layoutInput.style)
                         }
                     }
                 }
@@ -504,11 +502,6 @@ internal fun VolumeReader(book: OpheliaVolume, zh: Boolean, reading: OpheliaWrit
             }
         }
     }
-    if (selection.isNotEmpty()) AlertDialog(onDismissRequest = { selection = "" },
-        text = {
-            SelectionContainer { Text(selection, Modifier.verticalScroll(rememberScrollState()),
-                fontFamily = FontFamily.Serif, fontSize = type.sp, lineHeight = (type*(if (leading) 1.85f else 1.61f)).sp) }
-        }, confirmButton = { TextButton({ selection = "" }) { Text(t("Done", "完成")) } })
     if (dialog in listOf("sources","correct","remove")) {
         val correcting = dialog == "correct"
         val removing = dialog == "remove"
