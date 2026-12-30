@@ -4,6 +4,30 @@ import java.io.IOException
 import java.nio.file.Files
 
 fun main() {
+    val records = Files.createTempDirectory("ophelia-notes").toFile()
+    try {
+        val room = java.util.UUID.randomUUID().toString()
+        fun example(status: String, job: String = "turn", id: String = java.util.UUID.randomUUID().toString()) =
+            NoteSource.from(room, id, status, job, "What stayed with me?", listOf(OpheliaLine("turn/final", "**That walk**")))
+        for (state in listOf("Running", "Failed", "Provider failed", "Interrupted", "Draft saved", "Activated", "Exported"))
+            check(example(state) == null)
+        check(example("Answered", "another") == null)
+        check(example("Answered", id = OpheliaThread.noticeId(room, "x", "Completed")) == null)
+        val source = checkNotNull(example("Answered"))
+        check(!source.matches("", false) && !source.matches("That walk", false))
+        check(source.matches("", true) && source.matches("STAYED", false))
+        val store = OpheliaBook.inDirectory(records)
+        val kept = store.keep(room, source.uid, source.question, source.answer)
+        val next = store.keep(room, java.util.UUID.randomUUID().toString(), "Another question", "Another answer")
+        val note = store.add("", "An evening walk.")
+        val edit = store.revise(note, "", "An early walk.")
+        val reopened = OpheliaBook.inDirectory(records).pages()
+        check(reopened.map { it.id } == listOf(edit.id, next.id, kept.id))
+        check(reopened.last().observation == "**That walk**")
+        check(reopened.all { it.projection == null && it.designUse == null && !it.shared })
+        check(runCatching { OpheliaAccess.set(store, edit, true) }.isFailure)
+        println("PASS no implicit source, explicit own-message lookup, independent notes and private reopen")
+    } finally { records.deleteRecursively() }
     val phases = listOf("Awaiting install", "Installing", "Checking update")
     check(phases.all { OpheliaInstall.phase(it, null)?.watching == true })
     check(OpheliaInstall.phase("Paused", "cancelled") == OpheliaInstall.CANCELLED)

@@ -219,7 +219,7 @@ internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
             else if (retry) TextButton({ request = false }) { Text(t("Try again", "重试")) }
         }
         val notes: @Composable () -> Unit = {
-            ReadingAction(t("Personal notes", "个人笔记"), t("Private unless shared", "仅主动分享的偏好可见"),
+            ReadingAction(t("Personal notes", "个人笔记"), t("Your notes and saved passages", "你的笔记和摘录"),
                 icon = "file", open = archive)
         }
         books?.let { list ->

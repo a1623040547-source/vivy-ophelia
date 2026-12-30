@@ -269,3 +269,20 @@ internal enum class OpheliaInstall(val watching: Boolean = false) {
         }
     }
 }
+
+/** Only a final, paired reply can be previewed. Never select a turn on entry. */
+internal class NoteSource private constructor(val room: String, val uid: String, val question: String, val answer: String) {
+    fun matches(query: String, browse: Boolean) =
+        if (query.isBlank()) browse else question.contains(query.trim(), ignoreCase = true)
+
+    companion object {
+        fun from(room: String, uid: String, status: String, job: String, goal: String,
+                 lines: List<OpheliaLine>): NoteSource? {
+            if ((status != "Completed" && status != "Answered") || job.isBlank() ||
+                OpheliaThread.isNotice(uid) || goal.isBlank() || goal.length > 8000) return null
+            val answer = lines.lastOrNull()?.takeIf { it.id == "$job/final" }?.text ?: return null
+            if (answer.isBlank() || answer.length > 8000) return null
+            return NoteSource(room, uid, goal, answer)
+        }
+    }
+}
