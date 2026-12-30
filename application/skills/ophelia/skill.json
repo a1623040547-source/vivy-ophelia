@@ -13,5 +13,5 @@
   "ui": { "home": "ophelia", "pages": ["ophelia"] },
   "actions": [],
   "actionSpecs": {},
-  "agentGuide": "Personal pages are private. Only the current explicitly shared reading layout note may inform Matsumoto’s Vivy design assignments."
+  "agentGuide": "Personal pages are private. Only the current explicitly shared note may inform Matsumoto’s Vivy assignments for the approved design purpose."
 }

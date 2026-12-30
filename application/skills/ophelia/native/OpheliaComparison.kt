@@ -16,7 +16,7 @@ import kotlinx.coroutines.*
 
 @Composable
 internal fun ReadingAccess(book: OpheliaBook, page: OpheliaPage, zh: Boolean, violet: Color, enabled: Boolean) {
-    if (!page.isComparison) return
+    val use = page.designUse?.label(zh) ?: return
     fun t(en: String, cn: String) = if (zh) cn else en
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
@@ -45,7 +45,7 @@ internal fun ReadingAccess(book: OpheliaBook, page: OpheliaPage, zh: Boolean, vi
         Column(Modifier.weight(1f)) {
             Text(t("Matsumoto", "松本"), fontSize = 16.sp, fontWeight = FontWeight.Medium)
             Text(if (failure) t("Couldn’t verify access.", "无法核对授权状态。")
-                else if (shared == true) t("Shared for reading layouts in Vivy", "仅用于 Vivy 阅读排版")
+                else if (shared == true) t("Vivy · $use", "Vivy · $use")
                 else if (shared == false) t("Private", "仅自己可见")
                 else t("Checking access…", "正在核对授权…"), fontSize = 14.sp, lineHeight = 20.sp,
                 color = if (failure) colors.error else colors.onSurfaceVariant)
@@ -62,16 +62,16 @@ internal fun ReadingAccess(book: OpheliaBook, page: OpheliaPage, zh: Boolean, vi
         title = { Text(t("Share with Matsumoto?", "共享给松本？")) },
         text = {
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                Text(t("Only this answer, for reading layouts in Vivy.", "仅共享这一条回答，用于 Vivy 阅读排版。"))
+                Text(t("Only this note, for Vivy · $use.", "仅共享这条笔记，用于 Vivy · $use。"))
                 Text(page.observation, Modifier.padding(vertical = 16.dp), fontFamily = FontFamily.Serif,
                     fontSize = 18.sp, lineHeight = 26.sp, color = colors.onSurface)
-                Text(t("This replaces any previous answer. Edits need fresh permission. Revoking stops future use but can’t recall requests already sent.",
-                    "本次共享会替换之前的回答。修订后需重新授权。撤回可阻止后续读取，已发出的请求无法收回。"))
+                Text(t("This replaces your previous shared note. Editing makes it private. Revoking stops future reads but cannot recall model requests already sent.",
+                    "本次共享会替换之前的笔记。修订后需重新授权。撤回可阻止后续读取，已发出的请求无法收回。"))
             }
         },
         confirmButton = { Button({ confirm = false; update(true) },
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xff352049), contentColor = Color.White)) {
-            Text(t("Share this answer", "共享这条回答"))
+            Text(t("Share note", "共享笔记"))
         } },
         dismissButton = { TextButton({ confirm = false }) { Text(t("Cancel", "取消"), color = colors.onSurface) } }
     )

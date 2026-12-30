@@ -131,7 +131,7 @@ internal fun ShelfStatus(label: String, working: Boolean, action: (@Composable (
 
 @Composable
 internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
-                         options: MutableState<(@Composable () -> Unit)?>, archive: ((Set<String>) -> Unit) -> Unit) {
+                         options: MutableState<(@Composable () -> Unit)?>, archive: () -> Unit) {
     fun t(en: String, cn: String) = if (zh) cn else en
     val scope = rememberCoroutineScope()
     val workspace = if (writer.hostProject) "Vivy" else {
@@ -146,7 +146,6 @@ internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
         listOf(location, project, target.optString("distinguish"), folder).filter { it.isNotBlank() }.joinToString(" · ")
     }
     var books by remember { mutableStateOf<List<OpheliaVolume>?>(null) }
-    var excerpts by remember { mutableStateOf<Boolean?>(false) }
     var auto by remember { mutableStateOf(false) }
     var request by remember { mutableStateOf<Boolean?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -171,11 +170,6 @@ internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
     }
     LaunchedEffect(writer, writer.revision, saving) {
         if (!saving && (books == null || loaded != writer.revision) && notice.isEmpty()) update()
-    }
-    LaunchedEffect(writer) {
-        excerpts = withContext(Dispatchers.IO) {
-            try { OpheliaBook.index(host.noBackupFilesDir).isNotEmpty() } catch (_: Exception) { null }
-        }
     }
     Column(Modifier.fillMaxSize()) {
         val count = books?.size ?: 0
@@ -252,7 +246,7 @@ internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
         Box {
             IconButton({ expanded = true }, Modifier.semantics {
                 contentDescription = t("Shelf options", "书架选项")
-            }, enabled = ready || excerpts != false) { Text("•••") }
+            }) { Text("•••") }
             if (request == null) AnchoredMenu(expanded, { expanded = false }, Modifier.width(248.dp)) {
                 if (ready) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
@@ -269,9 +263,9 @@ internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
                         { Text(t("Review recent conversations", "整理最近的对话")) },
                         { expanded = false; request = false }, enabled = !busy)
                 }
-                if (excerpts != false) DropdownMenuItem({ Text(t("Saved excerpts", "旧摘录")) }, {
+                DropdownMenuItem({ Text(t("Notes & sharing", "笔记与共享")) }, {
                     expanded = false
-                    archive { excerpts = it.isNotEmpty() }
+                    archive()
                 })
             }
         }

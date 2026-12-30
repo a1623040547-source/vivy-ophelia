@@ -6,7 +6,7 @@ Open **Bookshelf** to read and correct chapters drawn from your conversations. Y
 
 Previously saved excerpts remain available in the shelf options. Quoting one in chat lets you review or remove it before sending. Correcting a chapter never edits the original conversation.
 
-Pages stay in Vivy’s local app storage. They are excluded from Android backup. Uninstalling Vivy removes them. If you kept a reading-layout observation in an earlier version, you can share it with Matsumoto for Vivy design tasks. Changing it requires a new grant. Revocation stops future reads. It cannot retract requests already sent. Other pages stay private.
+Pages stay in Vivy’s local app storage. They are excluded from Android backup. Uninstalling Vivy removes them. In **Bookshelf → Shelf options → Notes & sharing**, save a private design note, then review and share it with Matsumoto for either reading layout or interaction design in Vivy. Only one revision for one purpose is available at a time. Changing it requires a new grant. Revocation stops future reads. It cannot retract requests already sent. Other pages stay private. Builds that only understand reading layouts cannot open a book containing interaction design notes.
 
 ## Development
 

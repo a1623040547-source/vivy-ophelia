@@ -1,5 +1,6 @@
 package app.vivy.android
 
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -34,7 +35,7 @@ import java.util.Locale
 
 internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreferenceSource {
     override fun purposes(recipient: String) =
-        if (recipient == "matsumoto") setOf("reading_layout") else emptySet()
+        if (recipient == "matsumoto") DesignUse.entries.map { it.key }.toSet() else emptySet()
     override fun preference(context: android.content.Context, recipient: String, project: String, purpose: String): String? {
         if (project != "/vivy" || purpose !in purposes(recipient)) return null
         return OpheliaAccess.latest(OpheliaBook.inDirectory(context.noBackupFilesDir), recipient, project, purpose)
@@ -51,9 +52,9 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
             host.pages.open(if (zh) "书架" else "Bookshelf", scroll = false, privateInput = true, action = {
                 options.value?.invoke()
             }) { page ->
-                ReadingRoom(host, writer, zh, options) { changed ->
-                    host.pages.open(if (zh) "旧摘录" else "Saved excerpts", scroll = false, privateInput = true) { archive ->
-                        Archive(host, zh, null, changed, { entry ->
+                ReadingRoom(host, writer, zh, options) {
+                    host.pages.open(if (zh) "笔记与共享" else "Notes & sharing", scroll = false, privateInput = true) { archive ->
+                        Archive(host, zh, { entry ->
                             if (archive.isShowing && port.current()) {
                                 quote(entry)
                                 archive.dismiss()
@@ -71,7 +72,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
         Text(if (zh) "在应用中打开 Ophelia 即可聊天。" else "Open Ophelia in Applications to chat.")
     }
 
-    @Composable private fun Archive(host: Main, zh: Boolean, selected: String?, onPages: (Set<String>) -> Unit, quote: (OpheliaPage) -> Unit, close: () -> Unit) {
+    @Composable private fun Archive(host: Main, zh: Boolean, quote: (OpheliaPage) -> Unit, close: () -> Unit) {
         fun t(en: String, cn: String) = if (zh) cn else en
         val port = remember(host) { host.pages.top }
         val scope = rememberCoroutineScope()
@@ -92,8 +93,14 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
         var error by remember { mutableStateOf("") }
         var discard by remember { mutableStateOf(false) }
         var deleting by remember { mutableStateOf(false) }
+        fun newNote() {
+            source = DesignUse.READING.title
+            words = ""
+            editing = true
+            error = ""
+        }
         val page = reading
-        val changed = source != page?.situation.orEmpty() || words != page?.observation.orEmpty()
+        val changed = (page != null && source != page.situation) || words != page?.observation.orEmpty()
         fun edit(entry: OpheliaPage) {
             source = entry.situation
             words = entry.observation
@@ -124,8 +131,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
             }
             book = file
             pages = entries
-            onPages(entries.map { it.id }.toSet())
-            reading = entries.firstOrNull { it.id == selected }
+            reading = null
         }
         LaunchedEffect(host) { load() }
         val back by rememberUpdatedState<() -> Unit>({
@@ -153,10 +159,20 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
             }
             val button = ButtonDefaults.buttonColors(containerColor = Color(0xff352049), contentColor = Color.White)
             when {
-                editing && page != null -> {
+                editing -> {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        if (page.isComparison) {
-                            PaperField(t("My reading preference", "我的阅读偏好"),
+                        if (page == null || page.isComparison) {
+                            Text(t("For Vivy", "用于 Vivy"), style = MaterialTheme.typography.titleMedium)
+                            DesignUse.entries.forEach { use ->
+                                Row(Modifier.fillMaxWidth().selectable(source == use.title, enabled = !busy,
+                                    role = Role.RadioButton) { source = use.title }.heightIn(min = 48.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    RadioButton(source == use.title, null)
+                                    Text(use.label(zh), Modifier.padding(start = 12.dp))
+                                }
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            PaperField(t("My preference", "我的偏好"),
                                 t("In Vivy, I’d prefer…", "在 Vivy 中，我希望……"), words, violet, false, !busy) { words = it }
                             if (words.length > 450) Text("${words.length} / 512", fontSize = 14.sp,
                                 color = if (words.length > 512) colors.error else colors.onSurfaceVariant)
@@ -170,12 +186,15 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                         Spacer(Modifier.height(20.dp))
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(t("Only this page changes.", "修改只影响这一页。"), Modifier.weight(1f).padding(end = 10.dp),
+                        Text(if (page == null || page.isComparison) t("Saved privately. Share after review.", "保存后仅自己可见，可再确认共享。")
+                            else t("Only this page changes.", "修改只影响这一页。"), Modifier.weight(1f).padding(end = 10.dp),
                             color = colors.onSurfaceVariant, fontSize = 14.sp)
                         Button(onClick = {
                             perform(t("Couldn’t save. Your draft is still here.", "保存失败，草稿仍在。")) {
                                 val saved = withContext(Dispatchers.IO) {
-                                    bookNow.revise(page, source, words)
+                                    if (page == null || page.isComparison)
+                                        bookNow.designNote(page, DesignUse.entries.single { it.title == source }, words)
+                                    else bookNow.revise(page, source, words)
                                 }
                                 pages = listOf(saved) + pages.filterNot { it.id == saved.id }
                                 reading = saved
@@ -185,8 +204,8 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                             }
                         }, enabled = !busy && changed && (source.isNotBlank() || words.isNotBlank()) &&
                             source.length <= 8000 && words.length <= 8000 &&
-                            (!page.isComparison || (words.isNotBlank() && words.length <= 512)), colors = button) {
-                            Text(t("Save changes", "保存修改"))
+                            (page?.isComparison == false || (words.isNotBlank() && words.length <= 512)), colors = button) {
+                            Text(if (page == null) t("Save note", "保存笔记") else t("Save changes", "保存修改"))
                         }
                     }
                 }
@@ -231,17 +250,21 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                 }
                 pages.isEmpty() -> Box(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(t("No saved excerpts", "暂无摘录"), fontFamily = FontFamily.Serif, fontSize = 22.sp)
-                        TextButton(onClick = close) { Text(t("Back to chat", "回到对话"), color = violet) }
+                        Text(t("What should Matsumoto know?", "想让松本了解什么？"), fontFamily = FontFamily.Serif, fontSize = 22.sp)
+                        Text(t("Choose one design note to share. Your books and chats stay private.", "可选择一条设计偏好共享。书和对话仍然私密。"),
+                            Modifier.padding(vertical = 16.dp), color = colors.onSurfaceVariant)
+                        Button(onClick = { newNote() }, colors = button) { Text(t("Write a note", "写笔记")) }
+                        TextButton(onClick = close) { Text(t("Back to bookshelf", "回到书架"), color = violet) }
                     }
                 }
                 else -> {
                     LazyColumn(Modifier.fillMaxWidth().weight(1f), state = index) {
+                        item { TextButton({ newNote() }) { Text(t("New design note", "新建设计笔记"), color = violet) } }
                         items(pages, key = { it.id }) { entry ->
                             Column(Modifier.fillMaxWidth().clickable { reading = entry }.padding(vertical = 18.dp)) {
                                 Text(date.format(Date(entry.updatedAt)), color = violet, fontSize = 14.sp)
                                 Spacer(Modifier.height(6.dp))
-                                Text(if (entry.isComparison) t("Reading layout", "阅读排版") else entry.situation.ifBlank { entry.observation }, fontFamily = FontFamily.Serif,
+                                Text(entry.designUse?.label(zh) ?: entry.situation.ifBlank { entry.observation }, fontFamily = FontFamily.Serif,
                                     fontSize = 23.sp, lineHeight = 30.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                                 if (entry.situation.isNotBlank() && entry.observation.isNotBlank()) {
                                     Spacer(Modifier.height(6.dp))
@@ -267,7 +290,6 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                 perform(t("Couldn’t delete the page.", "删除失败。")) {
                     withContext(Dispatchers.IO) { bookNow.withdraw(page) }
                     pages = pages.filterNot { it.id == page.id }
-                    onPages(pages.map { it.id }.toSet())
                     reading = null
                     earlier = emptyList()
                 }
@@ -279,7 +301,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
         SelectionContainer {
             Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 32.dp)) {
                 if (entry.isComparison) {
-                    Text(if (zh) "《夜渡》排版对照 · Vivy 阅读" else "The night ferry · Vivy reading layout study",
+                    Text("Vivy · " + (entry.designUse?.label(zh) ?: entry.situation),
                         color = violet, fontSize = 15.sp, lineHeight = 22.sp)
                     Spacer(Modifier.height(12.dp))
                 } else if (entry.situation.isNotBlank()) {

@@ -5,6 +5,15 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
 
+internal enum class DesignUse(val key: String, val title: String, val zh: String) {
+    READING("reading_layout", "Reading layout", "阅读排版"),
+    INTERACTION("interaction_design", "Interaction design", "交互设计");
+    fun label(chinese: Boolean) = if (chinese) zh else title
+}
+
+internal val OpheliaPage.designUse: DesignUse?
+    get() = if (isComparison) DesignUse.entries.singleOrNull { it.title == situation } else null
+
 /** Author-entered context and words, never a derived trait. */
 internal class OpheliaPage internal constructor(
     val id: String, val revision: Long, val situation: String,
@@ -69,7 +78,7 @@ internal class OpheliaBook private constructor(private val file: File) {
         if (!file.isFile || file.length() > MAX) throw IOException("Invalid book")
         return DataInputStream(file.inputStream().buffered()).use { input ->
             val format = input.readInt()
-            if (format != MAGIC && format != MAGIC + 1) throw IOException("Unknown book format")
+            if (format !in MAGIC..(MAGIC + 2)) throw IOException("Unknown book format")
             val count = input.readInt()
             if (count !in 0..LIMIT) throw IOException("Invalid book size")
             val versions = mutableMapOf<String, Long>()
@@ -105,7 +114,9 @@ internal class OpheliaBook private constructor(private val file: File) {
         try {
             temp.outputStream().use { stream ->
                 val out = DataOutputStream(stream.buffered())
-                out.writeInt(MAGIC + 1)
+                // Older readers treat every comparison as reading layout. Refuse that
+                // interpretation while another purpose exists, including old revisions.
+                out.writeInt(MAGIC + if (rows.any { it.designUse == DesignUse.INTERACTION }) 2 else 1)
                 out.writeInt(rows.size)
                 for (page in rows) {
                     out.writeUTF(page.id)
@@ -145,7 +156,12 @@ internal class OpheliaBook private constructor(private val file: File) {
     }
 
     fun add(situation: String, observation: String) = append(null, situation, observation)
-    fun addComparison(observation: String) = append(null, "Reading layout", observation, true)
+    fun addComparison(observation: String) = designNote(null, DesignUse.READING, observation)
+    fun designNote(old: OpheliaPage?, use: DesignUse, text: String): OpheliaPage {
+        require(old == null || old.isComparison)
+        require(text.isNotBlank() && text.length <= 512)
+        return append(old, use.title, text, true)
+    }
     fun revise(page: OpheliaPage, situation: String, observation: String) = append(page, if (page.isComparison) page.situation else situation, observation, page.isComparison)
 
     private fun append(old: OpheliaPage?, situation: String, observation: String, comparison: Boolean = false, id: String? = null): OpheliaPage = synchronized(lock) {
@@ -171,7 +187,7 @@ internal class OpheliaBook private constructor(private val file: File) {
         current(rows, page)
         val index = rows.indexOfLast { it.id == page.id }
         val stored = rows[index]
-        require(stored.isComparison && (!enabled || (stored.observation.isNotBlank() && stored.observation.length <= 512)))
+        require(stored.isComparison && (!enabled || (stored.designUse != null && stored.observation == page.observation && stored.situation == page.situation && stored.observation.isNotBlank() && stored.observation.length <= 512)))
         if (enabled) for ((i, old) in rows.withIndex()) {
             if (old.shared) rows[i] = OpheliaPage(old.id, old.revision, old.situation, old.observation, old.updatedAt, old.isComparison, false)
         }
@@ -187,7 +203,7 @@ internal object OpheliaAccess {
         it.id == page.id && it.revision == page.revision && it.isComparison && it.shared
     }
     fun latest(book: OpheliaBook, recipient: String, project: String, purpose: String): String? {
-        if (recipient != "matsumoto" || project != "/vivy" || purpose != "reading_layout") return null
-        return book.pages().firstOrNull { it.isComparison && it.shared && it.observation.length in 1..512 }?.observation
+        if (recipient != "matsumoto" || project != "/vivy") return null
+        return book.pages().firstOrNull { it.designUse?.key == purpose && it.shared && it.observation.isNotBlank() && it.observation.length <= 512 }?.observation
     }
 }
