@@ -1,0 +1,95 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ophelia · Reading room</title>
+<style>
+*{box-sizing:border-box}body{--w:360px;--h:700px;--ink:#241b2c;--plum:#402750;--faded:#6e6174;--line:#e3dfe6;margin:0;color:var(--ink);background:#e9e6ea;font:16px/1.48 system-ui;overflow-wrap:anywhere}body.wide{--w:440px;--h:810px}body.narrow{--w:320px;--h:568px}
+nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 4%;background:#261b2e;color:white}nav div{display:flex}nav button{color:white}nav [aria-pressed=true]{background:#ffffff27}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--w)),var(--w)));gap:32px 24px;justify-content:center;padding:24px 0 60px}
+section{height:var(--h);background:#fffefd;border-radius:22px;box-shadow:0 8px 26px #20132610;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scroll-margin:20px}section:target{outline:2px solid #856499}header{display:grid;grid-template-columns:48px 1fr 48px;align-items:center;text-align:center;position:sticky;top:0;background:#fffefd;z-index:2;padding:6px;font-size:17px;font-weight:600}
+button{display:flex;align-items:center;justify-content:center;min-height:48px;min-width:48px;gap:12px;color:var(--plum);font:inherit;font-weight:550;line-height:1.35;cursor:pointer;border:none;background:none;padding:8px 12px;border-radius:14px;white-space:normal;max-width:100%}button:hover{background:#85649912}button:active{opacity:.7}button:disabled{opacity:.5;cursor:default}svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+article{padding:12px 22px 40px}.center{text-align:center;padding:12px 0 32px}.center>*{margin-inline:auto}h2,h3,blockquote,nav b{font:normal 26px/1.2 Georgia,serif;letter-spacing:-.025em;margin:14px 0}nav b{font-size:22px}h3{font-size:22px}p{margin:8px 0 18px;color:var(--faded)}small{font:normal 14px/1.45 system-ui;color:var(--faded);display:block;margin-top:4px}.art{display:block;width:90%;height:auto;max-width:295px}.solid,.soft{background:var(--plum);color:white;border-radius:26px;padding-inline:20px}.soft{background:#f0ebf5;color:var(--plum)}.solid:hover{background:#563968}.row{border-top:1px solid var(--line);border-radius:0;padding:16px 0;width:100%;text-align:left;justify-content:start}.row span{flex:1}.row svg:last-child{width:18px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;padding-bottom:26px}.book{padding:0;display:block;text-align:left;width:100%;font-size:15px;color:var(--ink)}.cover{display:flex;flex-direction:column;justify-content:space-between;aspect-ratio: .71;padding:16% 10% 10% 14%;background:linear-gradient(90deg,#0002 4%,#fff1 5%,transparent 7%),#38264b;color:#fffbef;box-shadow:1px 2px 0 #ded3ba,1px 5px 7px #24192d20;border-radius:2px 6px 6px 2px;margin:0 0 14px;font:normal clamp(18px,1.5vw,22px)/1.1 Georgia}.cover svg{width:100%;height:auto;stroke-width:1}.sand{background-color:#e5d9c9;color:#302236}.page{font:20px/1.6 Georgia,serif;color:var(--ink)}blockquote{font-size:19px;line-height:1.55;border-left:2px solid #bea9d4;padding-left:15px;margin-bottom:26px}textarea{display:block;width:100%;min-height:105px;font:inherit;background:#faf8fb;color:inherit;border:1px solid #d8cde3;border-radius:10px;padding:12px;margin:12px 0}aside{background:#f6f3f8;padding:16px;border-radius:16px;margin-bottom:16px}aside button{width:100%}footer{font-size:14px;color:var(--faded);padding:0 4% 24px}
+</style>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
+<symbol id="back" viewBox="0 0 24 24"><path d="M20 12H4m8-8-8 8 8 8"/></symbol>
+<symbol id="next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+<symbol id="notes" viewBox="0 0 24 24"><rect x="5" y="3" width="16" height="18" rx="2"/><path d="M3 7h4m-4 5h4m-4 5h4m5-10h5m-5 4h3"/></symbol>
+<symbol id="moon" viewBox="0 0 120 90"><circle cx="60" cy="40" r="29"/><path d="M10 79Q55 12 110 79M18 84Q65 26 104 84M27 87Q68 40 95 87"/><circle cx="60" cy="28" r="5" fill="currentColor"/></symbol>
+<symbol id="waves" viewBox="0 0 120 90"><path d="M5 43Q36 0 65 43T115 43M5 50Q36 7 65 50T115 50M5 57Q36 14 65 57T115 57M5 64Q36 21 65 64T115 64"/><circle cx="87" cy="28" r="12" fill="currentColor"/></symbol>
+</defs></svg>
+<nav><b>Ophelia &nbsp; / &nbsp; Reading room</b><div><button data-action="narrow">320</button><button data-action="regular" aria-pressed="true">390</button><button data-action="wide">430</button></div></nav>
+<main>
+<section data-screen="empty" id="empty"><article>
+<div class="center">
+<svg class="art" viewBox="0 0 280 180" aria-label="A crescent rising from a book" role="img" stroke="#402750">
+<circle cx="140" cy="90" r="77" fill="#f5f0f9" stroke="none"/><path d="M151 18a31 31 0 1 0 20 50q-47 8-20-50" fill="#412852"/><path d="M76 68v16m-8-8h16m106-41v26m-13-13h26m-35 32v12m-6-6h12"/><circle cx="98" cy="37" r="2"/><circle cx="208" cy="74" r="2"/>
+<path fill="#352049" d="M26 106q66-13 114 15 50-28 114-15l15 48q-85-7-129 14-49-20-129-14Z"/>
+<path fill="#eee2fa" d="M36 94q53-9 104 24 54-31 104-24l14 54q-62-4-118 16-46-20-118-16Z"/>
+<path fill="#fffefd" d="M52 79q54 1 88 39 37-39 88-39l18 59q-58-3-106 26-43-29-106-26Zm88 39v46"/>
+<path d="M62 95q39 2 64 29m-68-17q37 2 65 25m33-10q24-23 60-27m-59 37q27-22 64-26" stroke="#b8a4c9"/>
+</svg>
+<h2>Your first chapter</h2><p>Ophelia can look back through recent conversations for a theme worth writing about.</p>
+<button class="soft" data-action="review">Review recent conversations</button></div>
+<div class="link"></div></article></section>
+<section data-screen="shelf" id="shelf"><article><div class="grid">
+<button class="book" data-action="read"><span class="cover">An Hour<br>of My Own<svg viewBox="0 0 120 90"><use href="#moon"/></svg></span>An Hour of My Own<small>3 chapters</small></button>
+<button class="book" data-action="read"><span class="cover sand">The Quiet<br>Way Home<svg viewBox="0 0 120 90"><use href="#waves"/></svg></span>The Quiet Way Home<small>2 chapters</small></button></div><div class="link"></div></article></section>
+<section data-screen="private" id="private"><article>
+<div class="center"><svg style="width:54px;height:54px;stroke-width:1;margin-top:32px"><use href="#notes"/></svg><h2>What would you keep?</h2><p>Choose an exchange or write a preference. Only you can see it until you share it.</p>
+<button class="solid" data-action="sources">Choose from chat</button><button data-action="write">Write a preference</button></div>
+</article></section>
+<section data-screen="sources" id="sources"><article>
+<h2>Choose an exchange</h2><p>Preview before saving. Nothing here is in your notes yet.</p>
+<button class="row" data-action="preview"><span>What does “a little rusty” mean?<small>It means you’re out of practice.</small></span></button>
+<button class="row" data-action="preview"><span>I think better before the day fills up.<small>What would you like to keep that hour for?</small></span></button>
+</article></section>
+<section data-screen="preview" id="preview"><article>
+<small>From chat · Not saved</small><h2 id="question">What does “a little rusty” mean?</h2>
+<blockquote id="answer">It means you’re <strong>out of practice</strong>.</blockquote><button class="solid" data-action="save">Save privately</button><button data-action="sources">Choose another</button>
+</article></section>
+<section data-screen="saved" id="saved"><article>
+<small>Private · From chat</small><h2>I think better before the day fills up.</h2><blockquote>What would you like to keep that hour for?</blockquote>
+<button class="row" data-action="quote"><span>Quote in chat</span></button>
+<button class="row" data-action="preference"><span>Add preference<small>Describe what you want in your own words.</small></span></button>
+</article></section>
+<section data-screen="preference" id="preference"><article><h2>In your own words</h2><label>Reading preference<textarea maxlength="512" placeholder="I prefer…"></textarea></label><p>Saving this won’t share the original exchange.</p><button class="solid" disabled data-action="confirm">Save privately</button></article></section>
+</main>
+<footer>Design preview · Synthetic examples only. Chat, reading and model actions stop at the handoff. Reload to reset.</footer>
+<script type="application/json" id="spec">
+{"pages":[
+{"id":"empty","state":"No books","components":["Bookshelf","Crescent illustration","Review","Notes entry"],"interactions":["review opens consent","private opens personal notes"],"constraints":["No permanent workspace label","Illustration scales to width"],"checks":["No conversation sent before consent","Notes accessible without generating a book"]},
+{"id":"shelf","state":"Two books","components":["Book grid","Options","Notes entry"],"interactions":["read opens a volume","private opens notes"],"constraints":["Two adaptive columns","Title wraps below cover"],"checks":["Both covers actionable","Preserve project scope"]},
+{"id":"private","state":"No saved notes","components":["Private scope","Source picker","Preference editor entry"],"interactions":["sources","write"],"constraints":["No default sharing"],"checks":["Chat remains separate","No selected source on entry"]},
+{"id":"sources","state":"Recent exchanges","components":["Source rows"],"interactions":["preview"],"constraints":["Recent unsaved exchanges only"],"checks":["No write on preview","Rich text shown without markup"]},
+{"id":"preview","state":"Selected, unsaved","components":["Source","Response","Private save"],"interactions":["save","sources"],"constraints":["Recheck source identity before writing"],"checks":["Back discards selection","No preference inferred"]},
+{"id":"saved","state":"Private exchange","components":["Source label","Question","Typeset reply","Action rows"],"interactions":["quote","preference"],"constraints":["Stack actions vertically","Private by default"],"checks":["No clipped action","Quote populates draft only"]},
+{"id":"preference","state":"Unconfirmed","components":["Editable preference","Save"],"interactions":["confirm"],"constraints":["512 characters","No automatic sharing"],"checks":["Blank input cannot save","Separate source from user preference"]}]}
+</script>
+<script>
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)]
+const icon=k=>'<svg aria-hidden="true"><use href="#'+k+'"/></svg>'
+const titles=['Bookshelf','Bookshelf','Personal notes','From chat','Preview','Personal notes','Preference'],backs=['chat','chat','empty','private','sources','private','saved']
+all('section').forEach((s,i)=>s.insertAdjacentHTML('afterbegin','<header><button aria-label="Back" data-action="'+backs[i]+'">'+icon('back')+'</button>'+titles[i]+(i<2?'<button aria-label="Shelf options" data-action="options">•••</button>':'')+'</header>'))
+all('.link').forEach(d=>d.innerHTML='<button class="row" data-action="private">'+icon('notes')+'<span>Personal notes<small>Private unless shared</small></span></button>')
+all('.row').forEach(b=>b.insertAdjacentHTML('beforeend',icon('next')))
+function size(n){document.body.style.setProperty('--w',n+'px');document.body.style.setProperty('--h',n===320?'568px':n===430?'830px':'740px');all('nav button').forEach(b=>b.setAttribute('aria-pressed',Number(b.textContent)===n))}
+all('nav button').forEach((b,i)=>b.textContent=[320,390,430][i])
+const w=Number(new URLSearchParams(location.search).get('width'));size([320,390,430].includes(w)?w:390)
+$('textarea').oninput=e=>$('[data-action=confirm]').disabled=!e.target.value.trim()
+document.onclick=e=>{
+ const b=e.target.closest('button');if(!b)return
+ let a=b.dataset.action
+ if(a==='record')a='saved'
+ if(b.closest('nav'))return size(+b.textContent)
+ const s=b.closest('section');s.querySelector('aside')?.remove()
+ if(a==='dismiss')return
+ if(a==='preview'){$('#question').textContent=b.querySelector('span').firstChild.nodeValue;$('#answer').textContent=b.querySelector('small').textContent}
+ if(a==='save'){$('#saved h2').textContent=$('#question').textContent;$('#saved blockquote').textContent=$('#answer').textContent;a='saved'
+ const list=$('#private article')
+ if(!list.querySelector('.record'))list.insertAdjacentHTML('afterbegin','<button class="row record" data-action="record"><span></span>'+icon('next')+'</button>')
+ list.querySelector('.record span').textContent=$('#question').textContent
+ list.querySelector('h2').textContent='Keep another thought'
+ }
+ if(a==='private'){$('#private header button').dataset.action=s.id==='shelf'?'shelf':'empty'}
+ if(a==='write'||a==='preference'){$('#preference header button').dataset.action=s.id;a='preference'}
+ if(document.getElementById(a)){location.hash=a;document.getElementById(a).scrollIntoView({block:'center'});return}
+ const note={options:'Shelf options · Automatic chapters and recent conversations',review:'Review up to six recent messages and shelf titles with the selected model? No attachments. Plan usage may apply.',chat:'Back to Ophelia',read:'Continue in the reader',quote:'Chat draft · Excerpt attached, not sent',confirm:'Private preference saved in this preview.'}[a]
+ s.querySelector('article').insertAdjacentHTML('afterbegin','<aside role="status">'+note+'<button data-action="dismiss">Close</button></aside>');s.scrollTop=0
+}
+</script></html>
