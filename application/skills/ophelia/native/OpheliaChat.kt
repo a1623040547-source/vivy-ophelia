@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 
 private const val voice = "You are Ophelia. Help someone notice what matters to them through a conversation. " +
@@ -96,7 +97,8 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
     var admissionFailed by remember(port) { mutableStateOf(false) }
     var error by remember(port) { mutableStateOf(false) }
     var refresh by remember(port) { mutableIntStateOf(0) }
-    var limit by remember(port) { mutableIntStateOf(12) }
+    var reading by remember(port) { mutableStateOf(false) }
+    var failedBefore by remember(port) { mutableStateOf<String?>(null) }
 
     val roomId = thread?.room
     val writer = remember(port, roomId, projectKey) {
@@ -125,26 +127,26 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
     val pendingShare = thread?.pendingShare.orEmpty()
     val attached = pendingShare == shareId
 
-    LaunchedEffect(port, refresh, limit, sending) {
+    // The book can cover this room during the host's asynchronous lookup.
+    // Wait for the same lease again without sending a second request.
+    suspend fun receipt(room: String, uid: String, prior: Exchange? = null): Exchange? {
+        while (port.current()) {
+            if (port.attachedHere()) {
+                try {
+                    return port.agentTurn(room, uid)?.exchange(uid, prior)
+                } catch (e: IllegalStateException) {
+                    if (e is CancellationException || port.attachedHere()) throw e
+                }
+            }
+            delay(350)
+        }
+        throw CancellationException("Room closed")
+    }
+    LaunchedEffect(port, refresh, sending) {
         if (sending) return@LaunchedEffect
         error = false
         try {
             var state = withContext(Dispatchers.IO) { OpheliaThread.open(host.noBackupFilesDir) }
-            // The book can cover this room during the host's asynchronous lookup.
-            // Wait for the same lease again without sending a second request.
-            suspend fun receipt(uid: String): Exchange? {
-                while (port.current()) {
-                    if (port.attachedHere()) {
-                        try {
-                            return port.agentTurn(state.room, uid)?.exchange(uid, turns.firstOrNull { it.uid == uid })
-                        } catch (e: IllegalStateException) {
-                            if (e is CancellationException || port.attachedHere()) throw e
-                        }
-                    }
-                    delay(350)
-                }
-                throw CancellationException("Room closed")
-            }
             if (thread == null) draft = withContext(Dispatchers.IO) { state.draft(host.noBackupFilesDir) }
             opening = withContext(Dispatchers.IO) {
                 try { OpheliaOpening.read(host.noBackupFilesDir, state.room) }
@@ -164,8 +166,8 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
             if (!port.current()) return@LaunchedEffect
             opening?.let { confirm("", it) }
             val loaded = mutableListOf<Exchange>()
-            for (uid in state.ids.takeLast(limit).asReversed()) {
-                val result = receipt(uid)
+            for (uid in state.older(0, null)) {
+                val result = receipt(state.room, uid, turns.firstOrNull { it.uid == uid })
                 if (uid == state.ids.last() && state.pending.isNotEmpty()) {
                     if (result != null) {
                         // Core may have accepted the turn before we lost the receipt.
@@ -183,20 +185,55 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                 loaded += result ?: Exchange(uid, "", "Unavailable", "", "")
             }
             if (loaded.firstOrNull()?.running == true) admissionFailed = false
+            // A refreshed head may include a just-sent row or omit a withdrawn draft.
+            // Retain only the contiguous older suffix from this room.
+            val boundary = turns.indexOfFirst { it.uid == loaded.lastOrNull()?.uid }
+            if (thread?.room == state.room && boundary >= 0) {
+                for (i in boundary + 1 until turns.size) {
+                    val row = turns[i]
+                    if (state.ids.getOrNull(state.ids.lastIndex - loaded.size) != row.uid) break
+                    loaded += row
+                }
+            }
             turns.clear()
             turns.addAll(loaded)
             thread = state
-            while (turns.any { it.running }) {
+            while (port.current()) {
+                snapshotFlow { turns.any { it.running } }.first { it }
                 delay(400)
                 if (!port.attachedHere()) continue
-                for (uid in turns.filter { it.running }.map { it.uid }) {
-                    val value = checkNotNull(receipt(uid))
+                for (active in turns.filter { it.running }) {
+                    val uid = active.uid
+                    val value = checkNotNull(receipt(state.room, uid, active))
                     val index = turns.indexOfFirst { it.uid == uid }
                     if (index >= 0) turns[index] = value
                 }
             }
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { error = true }
+    }
+
+    // Reverse layout keeps the existing UID and offset stable as older items append.
+    val oldest = turns.lastOrNull()?.uid
+    val more = turns.size < (thread?.ids?.size ?: 0)
+    LaunchedEffect(port, thread, oldest, more, failedBefore, refresh, sending, error) {
+        val state = thread ?: return@LaunchedEffect
+        if (!more || oldest == null || failedBefore == oldest || sending || error) return@LaunchedEffect
+        snapshotFlow {
+            val visible = list.layoutInfo.visibleItemsInfo
+            visible.any { it.index >= turns.size - 3 }
+        }.first { it }
+        reading = true
+        try {
+            val page = state.older(turns.size, oldest).map { uid ->
+                receipt(state.room, uid) ?: Exchange(uid, "", "Unavailable", "", "")
+            }
+            ensureActive()
+            if (port.attachedHere() && thread === state && turns.lastOrNull()?.uid == oldest)
+                turns.addAll(page)
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { failedBefore = oldest }
+        finally { reading = false }
     }
 
     val noFiles by rememberUpdatedState(ready && shareId.isEmpty())
@@ -401,13 +438,18 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                         color = colors.onSurfaceVariant)
                 }
             }
-            if ((thread?.ids?.size ?: 0) <= limit) opening?.let { line ->
+            if (!more && thread != null) opening?.let { line ->
                 item(key = line.uid) {
                     reply(line.text)
                 }
             }
-            if ((thread?.ids?.size ?: 0) > limit) item {
-                TextButton({ limit += 12 }, enabled = !sending) { Text(t("Earlier messages", "更早的消息")) }
+            if (more && oldest != null && (reading || failedBefore == oldest)) item(key = "history-status") {
+                Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                    if (failedBefore == oldest) TextButton({ failedBefore = null }) {
+                        Text(t("Couldn’t load history. Retry", "历史消息加载失败，重试"))
+                    } else Text(t("Loading…", "加载中…"), style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant)
+                }
             }
         }
         if (error) TextButton({ refresh++ }) { Text(t("Couldn’t refresh. Try again", "刷新失败，重试")) }

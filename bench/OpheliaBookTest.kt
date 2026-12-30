@@ -4,6 +4,17 @@ import java.io.IOException
 import java.nio.file.Files
 
 fun main() {
+    val history = OpheliaThread("room", List(29) { "turn-$it" })
+    val recent = history.older(0, null)
+    val middle = history.older(recent.size, recent.last())
+    val afterSend = history.copy(ids = history.ids + "new")
+    val oldest = afterSend.older(recent.size + 1 + middle.size, middle.last())
+    check(recent.size == 12 && middle.size == 12 && oldest.size == 5)
+    check(recent + middle + oldest == history.ids.asReversed())
+    check(afterSend.older(30, oldest.last()).isEmpty())
+    check(runCatching { afterSend.older(recent.size, recent.last()) }.isFailure)
+    check(history.older(recent.size, recent.last()) == middle)
+    println("PASS reverse history, concurrent send, stale cursor and retry")
     val anchor = ReadingAnchor(1, 137)
     fun leaf(vararg starts: Int): Int {
         val pages = listOf(0 to 0) + starts.map { 1 to it } + listOf(2 to 0)

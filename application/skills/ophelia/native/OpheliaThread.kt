@@ -23,6 +23,14 @@ internal data class OpheliaThread(val room: String, val ids: List<String>, val p
         if (pendingShare.isNotEmpty())
             require(pending.isNotBlank() && UUID.fromString(pendingShare).toString() == pendingShare)
     }
+    // IDs are persisted oldest first. The reverse-layout reader appends older
+    // rows after the visible window, so a new send cannot move its cursor.
+    fun older(loaded: Int, oldest: String?): List<String> {
+        val end = ids.size - loaded
+        check(end >= 0 && ids.getOrNull(end) == oldest)
+        return ids.subList((end - 12).coerceAtLeast(0), end).asReversed()
+    }
+
     /** null means stale. An admitted retry already owns its imports in Core. */
     fun revisionFor(current: String, retryUid: String?): String? = when {
         retryUid == null -> current.takeIf { pending.isEmpty() }
