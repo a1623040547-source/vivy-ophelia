@@ -12,13 +12,21 @@ internal enum class DesignUse(val key: String, val title: String, val zh: String
 }
 
 internal val OpheliaPage.designUse: DesignUse?
-    get() = if (isComparison) DesignUse.entries.singleOrNull { it.title == situation } else null
+    get() = if (isComparison) DesignUse.entries.singleOrNull { it.title == situation } else confirmed?.purpose
 
-/** Author-entered context and words, never a derived trait. */
+/** Only the reviewed summary can leave a saved exchange. */
+internal class ConfirmedDesign(val purpose: DesignUse, val text: String) {
+    init { require(text.isNotBlank() && text.length <= 512) }
+}
 internal class OpheliaPage internal constructor(
     val id: String, val revision: Long, val situation: String,
-    val observation: String, val updatedAt: Long, val isComparison: Boolean = false, internal val shared: Boolean = false
-)
+    val observation: String, val updatedAt: Long, val isComparison: Boolean = false, internal val shared: Boolean = false,
+    val confirmed: ConfirmedDesign? = null
+) {
+    val projection get() = if (isComparison) observation else confirmed?.text
+    fun withAccess(enabled: Boolean) =
+        OpheliaPage(id, revision, situation, observation, updatedAt, isComparison, enabled, confirmed)
+}
 
 /** An explicit selection, scoped to the current mounted chat. Only the previewed
  * excerpt is passed as user data. Neither this grant nor its text is a preference. */
@@ -120,7 +128,7 @@ internal class OpheliaBook private constructor(private val file: File) {
         if (!file.isFile || file.length() > MAX) throw IOException("Invalid book")
         return DataInputStream(file.inputStream().buffered()).use { input ->
             val format = input.readInt()
-            if (format !in MAGIC..(MAGIC + 2)) throw IOException("Unknown book format")
+            if (format !in MAGIC..(MAGIC + 3)) throw IOException("Unknown book format")
             val count = input.readInt()
             if (count !in 0..LIMIT) throw IOException("Invalid book size")
             val versions = mutableMapOf<String, Long>()
@@ -135,7 +143,14 @@ internal class OpheliaBook private constructor(private val file: File) {
                     return ""
                 }
                 val page = OpheliaPage(id, revision, field(), field(), input.readLong(),
-                    format > MAGIC && input.readBoolean(), format > MAGIC && input.readBoolean())
+                    format > MAGIC && input.readBoolean(), format > MAGIC && input.readBoolean(),
+                    if (format == MAGIC + 3 && input.readBoolean()) {
+                        val key = input.readUTF()
+                        val use = DesignUse.entries.singleOrNull { it.key == key } ?: throw IOException("Invalid purpose")
+                        val text = field()
+                        if (included) ConfirmedDesign(use, text) else null
+                    } else null)
+                if (page.isComparison && page.confirmed != null) throw IOException("Invalid summary")
                 if (page.id.length != 36 || page.revision != (versions[page.id] ?: 0L) + 1 ||
                     page.situation.length > 8000 || page.observation.length > 8000 ||
                     (included && page.situation.isBlank() && page.observation.isBlank())) throw IOException("Invalid page")
@@ -158,7 +173,8 @@ internal class OpheliaBook private constructor(private val file: File) {
                 val out = DataOutputStream(stream.buffered())
                 // Older readers treat every comparison as reading layout. Refuse that
                 // interpretation while another purpose exists, including old revisions.
-                out.writeInt(MAGIC + if (rows.any { it.designUse == DesignUse.INTERACTION }) 2 else 1)
+                val extended = rows.any { it.confirmed != null }
+                out.writeInt(MAGIC + if (extended) 3 else if (rows.any { it.designUse == DesignUse.INTERACTION }) 2 else 1)
                 out.writeInt(rows.size)
                 for (page in rows) {
                     out.writeUTF(page.id)
@@ -168,6 +184,10 @@ internal class OpheliaBook private constructor(private val file: File) {
                     out.writeLong(page.updatedAt)
                     out.writeBoolean(page.isComparison)
                     out.writeBoolean(page.shared)
+                    if (extended) {
+                        out.writeBoolean(page.confirmed != null)
+                        page.confirmed?.let { out.writeUTF(it.purpose.key); out.writeUTF(it.text) }
+                    }
                 }
                 out.flush()
                 if (temp.length() > MAX) throw IOException("Book full")
@@ -204,6 +224,17 @@ internal class OpheliaBook private constructor(private val file: File) {
         require(text.isNotBlank() && text.length <= 512)
         return append(old, use.title, text, true)
     }
+    fun confirmDesign(page: OpheliaPage, use: DesignUse, text: String?) = synchronized(lock) {
+        val rows = read()
+        current(rows, page)
+        val original = rows.last { it.id == page.id }
+        require(!original.isComparison && original.situation == page.situation && original.observation == page.observation)
+        val next = OpheliaPage(original.id, original.revision + 1, original.situation, original.observation,
+            System.currentTimeMillis(), confirmed = text?.let { ConfirmedDesign(use, it) })
+        save(rows + next)
+        next
+    }
+
     fun revise(page: OpheliaPage, situation: String, observation: String) = append(page, if (page.isComparison) page.situation else situation, observation, page.isComparison)
 
     private fun append(old: OpheliaPage?, situation: String, observation: String, comparison: Boolean = false, id: String? = null): OpheliaPage = synchronized(lock) {
@@ -229,11 +260,14 @@ internal class OpheliaBook private constructor(private val file: File) {
         current(rows, page)
         val index = rows.indexOfLast { it.id == page.id }
         val stored = rows[index]
-        require(stored.isComparison && (!enabled || (stored.designUse != null && stored.observation == page.observation && stored.situation == page.situation && stored.observation.isNotBlank() && stored.observation.length <= 512)))
+        val text = stored.projection
+        require(text != null && (!enabled || (stored.designUse != null && stored.designUse == page.designUse &&
+            stored.situation == page.situation && stored.observation == page.observation &&
+            text == page.projection && text.isNotBlank() && text.length <= 512)))
         if (enabled) for ((i, old) in rows.withIndex()) {
-            if (old.shared) rows[i] = OpheliaPage(old.id, old.revision, old.situation, old.observation, old.updatedAt, old.isComparison, false)
+            if (old.shared) rows[i] = old.withAccess(false)
         }
-        rows[index] = OpheliaPage(stored.id, stored.revision, stored.situation, stored.observation, stored.updatedAt, true, enabled)
+        rows[index] = stored.withAccess(enabled)
         save(rows)
     }
 }
@@ -242,10 +276,10 @@ internal class OpheliaBook private constructor(private val file: File) {
 internal object OpheliaAccess {
     fun set(book: OpheliaBook, page: OpheliaPage, enabled: Boolean) = book.consent(page, enabled)
     fun isShared(book: OpheliaBook, page: OpheliaPage) = book.pages().any {
-        it.id == page.id && it.revision == page.revision && it.isComparison && it.shared
+        it.id == page.id && it.revision == page.revision && it.designUse != null && it.shared
     }
     fun latest(book: OpheliaBook, recipient: String, project: String, purpose: String): String? {
         if (recipient != "matsumoto" || project != "/vivy") return null
-        return book.pages().firstOrNull { it.designUse?.key == purpose && it.shared && it.observation.isNotBlank() && it.observation.length <= 512 }?.observation
+        return book.pages().firstOrNull { it.designUse?.key == purpose && it.shared }?.projection?.takeIf { it.isNotBlank() && it.length <= 512 }
     }
 }

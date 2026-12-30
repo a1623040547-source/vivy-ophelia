@@ -16,6 +16,7 @@ import kotlinx.coroutines.*
 
 @Composable
 internal fun ReadingAccess(book: OpheliaBook, page: OpheliaPage, zh: Boolean, violet: Color, enabled: Boolean) {
+    val summary = page.projection ?: return
     val use = page.designUse?.label(zh) ?: return
     fun t(en: String, cn: String) = if (zh) cn else en
     val scope = rememberCoroutineScope()
@@ -62,8 +63,8 @@ internal fun ReadingAccess(book: OpheliaBook, page: OpheliaPage, zh: Boolean, vi
         title = { Text(t("Share with Matsumoto?", "共享给松本？")) },
         text = {
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                Text(t("Only this note, for Vivy · $use.", "仅共享这条笔记，用于 Vivy · $use。"))
-                Text(page.observation, Modifier.padding(vertical = 16.dp), fontFamily = FontFamily.Serif,
+                Text(t("Only this preference, for Vivy · $use.", "仅共享这条偏好，用于 Vivy · $use。"))
+                Text(summary, Modifier.padding(vertical = 16.dp), fontFamily = FontFamily.Serif,
                     fontSize = 18.sp, lineHeight = 26.sp, color = colors.onSurface)
                 Text(t("This replaces your previous shared note. Editing makes it private. Revoking stops future reads but cannot recall model requests already sent.",
                     "本次共享会替换之前的笔记。修订后需重新授权。撤回可阻止后续读取，已发出的请求无法收回。"))

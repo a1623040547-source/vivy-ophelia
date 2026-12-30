@@ -91,6 +91,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
         var pages by remember { mutableStateOf(emptyList<OpheliaPage>()) }
         var reading by remember { mutableStateOf<OpheliaPage?>(null) }
         var earlier by remember { mutableStateOf(emptyList<OpheliaPage>()) }
+        var summarizing by remember { mutableStateOf(false) }
         var editing by remember { mutableStateOf(false) }
         var source by remember { mutableStateOf("") }
         var words by remember { mutableStateOf("") }
@@ -105,7 +106,9 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
             error = ""
         }
         val page = reading
-        val changed = (page != null && source != page.situation) || words != page?.observation.orEmpty()
+        val changed = if (summarizing) words != page?.confirmed?.text.orEmpty() ||
+            source != (page?.confirmed?.purpose ?: DesignUse.READING).title
+        else (page != null && source != page.situation) || words != page?.observation.orEmpty()
         fun edit(entry: OpheliaPage) {
             source = entry.situation
             words = entry.observation
@@ -113,6 +116,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
             error = ""
         }
         fun leaveEditor() {
+            summarizing = false
             editing = false
             source = ""
             words = ""
@@ -166,7 +170,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
             when {
                 editing -> {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        if (page == null || page.isComparison) {
+                        if (summarizing || page == null || page.isComparison) {
                             Text(t("For Vivy", "用于 Vivy"), style = MaterialTheme.typography.titleMedium)
                             DesignUse.entries.forEach { use ->
                                 Row(Modifier.fillMaxWidth().selectable(source == use.title, enabled = !busy,
@@ -177,6 +181,11 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                                 }
                             }
                             Spacer(Modifier.height(14.dp))
+                            if (summarizing) {
+                                Text(t("Confirm only what fits. The original exchange stays private.",
+                                    "只写下你认可的偏好。原对话仍然私密。"), color = colors.onSurfaceVariant)
+                                Spacer(Modifier.height(12.dp))
+                            }
                             PaperField(t("My preference", "我的偏好"),
                                 t("In Vivy, I’d prefer…", "在 Vivy 中，我希望……"), words, violet, false, !busy) { words = it }
                             if (words.length > 450) Text("${words.length} / 512", fontSize = 14.sp,
@@ -191,13 +200,18 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                         Spacer(Modifier.height(20.dp))
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (page == null || page.isComparison) t("Saved privately. Share after review.", "保存后仅自己可见，可再确认共享。")
+                        Text(if (summarizing && words.isBlank() && page?.confirmed != null)
+                            t("Remove this preference and revoke access.", "移除偏好并撤销授权。")
+                            else if (summarizing || page == null || page.isComparison) t("Saved privately. Share after review.", "保存后仅自己可见，可再确认共享。")
+                            else if (page.confirmed != null) t("Editing clears the preference and its access.", "修订将清除偏好及授权。")
                             else t("Only this page changes.", "修改只影响这一页。"), Modifier.weight(1f).padding(end = 10.dp),
                             color = colors.onSurfaceVariant, fontSize = 14.sp)
                         Button(onClick = {
                             perform(t("Couldn’t save. Your draft is still here.", "保存失败，草稿仍在。")) {
                                 val saved = withContext(Dispatchers.IO) {
-                                    if (page == null || page.isComparison)
+                                    if (summarizing) bookNow.confirmDesign(requireNotNull(page),
+                                        DesignUse.entries.single { it.title == source }, words.takeIf { it.isNotBlank() })
+                                    else if (page == null || page.isComparison)
                                         bookNow.designNote(page, DesignUse.entries.single { it.title == source }, words)
                                     else bookNow.revise(page, source, words)
                                 }
@@ -209,8 +223,11 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                             }
                         }, enabled = !busy && changed && (source.isNotBlank() || words.isNotBlank()) &&
                             source.length <= 8000 && words.length <= 8000 &&
-                            (page?.isComparison == false || (words.isNotBlank() && words.length <= 512)), colors = button) {
-                            Text(if (page == null) t("Save note", "保存笔记") else t("Save changes", "保存修改"))
+                            (if (summarizing) words.length <= 512 && (words.isNotBlank() || page?.confirmed != null)
+                            else page?.isComparison == false || (words.isNotBlank() && words.length <= 512)), colors = button) {
+                            Text(if (summarizing) {
+                                if (words.isBlank()) t("Remove", "移除") else t("Confirm", "确认")
+                            } else if (page == null) t("Save note", "保存笔记") else t("Save changes", "保存修改"))
                         }
                     }
                 }
@@ -232,7 +249,16 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                             OutlinedButton(onClick = { quote(page) }, enabled = !busy) {
                                 Text(t("Quote in chat", "在对话中引用"))
                             }
-                            if (page.isComparison) ReadingAccess(bookNow, page, zh, violet, !busy)
+                            if (!page.isComparison) TextButton(onClick = {
+                                source = (page.confirmed?.purpose ?: DesignUse.READING).title
+                                words = page.confirmed?.text.orEmpty()
+                                summarizing = true
+                                editing = true
+                            }, enabled = !busy) {
+                                Text(if (page.confirmed == null) t("Save a preference", "提炼偏好")
+                                    else t("Edit preference", "修订偏好"), color = violet)
+                            }
+                            if (page.designUse != null) ReadingAccess(bookNow, page, zh, violet, !busy)
                             if (page.revision > 1) {
                                 HorizontalDivider()
                                 TextButton(onClick = {
@@ -269,7 +295,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                             Column(Modifier.fillMaxWidth().clickable { reading = entry }.padding(vertical = 18.dp)) {
                                 Text(date.format(Date(entry.updatedAt)), color = violet, fontSize = 14.sp)
                                 Spacer(Modifier.height(6.dp))
-                                Text(entry.designUse?.label(zh) ?: entry.situation.ifBlank { entry.observation }, fontFamily = FontFamily.Serif,
+                                Text(if (entry.isComparison) entry.designUse?.label(zh) ?: entry.situation else entry.situation.ifBlank { entry.observation }, fontFamily = FontFamily.Serif,
                                     fontSize = 23.sp, lineHeight = 30.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                                 if (entry.situation.isNotBlank() && entry.observation.isNotBlank()) {
                                     Spacer(Modifier.height(6.dp))
@@ -310,12 +336,21 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                         color = violet, fontSize = 15.sp, lineHeight = 22.sp)
                     Spacer(Modifier.height(12.dp))
                 } else if (entry.situation.isNotBlank()) {
+                    Text(t("Source", "来源"), color = violet, fontSize = 14.sp)
                     Text(entry.situation, fontFamily = FontFamily.Serif, fontSize = 26.sp, lineHeight = 36.sp)
                     Spacer(Modifier.height(22.dp))
                 }
                 if (entry.observation.isNotBlank()) {
                     if (!entry.isComparison) HorizontalDivider(Modifier.width(36.dp).padding(bottom = 15.dp), color = violet)
+                    if (!entry.isComparison) Text(t("Interpretation · Confidence unknown", "解读 · 可信度未核实"),
+                        color = violet, fontSize = 14.sp)
                     Text(entry.observation, fontSize = 18.sp, lineHeight = 29.sp)
+                }
+                entry.confirmed?.let { note ->
+                    Spacer(Modifier.height(18.dp))
+                    Text(t("Confirmed by you", "你已确认") + " · " + note.purpose.label(zh),
+                        color = violet, fontSize = 14.sp)
+                    Text(note.text, fontSize = 18.sp, lineHeight = 28.sp)
                 }
             }
         }
