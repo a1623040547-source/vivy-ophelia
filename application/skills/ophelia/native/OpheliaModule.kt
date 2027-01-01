@@ -375,25 +375,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
     }
 
     @Composable private fun PrivateNote(source: String) {
-        val lines = remember(source) { NoteReading.lines(source) }
-        val text = remember(lines) {
-            buildAnnotatedString {
-                lines.forEachIndexed { i, line ->
-                    if (i > 0) append('\n')
-                    val start = length
-                    if (line.bullet) append("•  ")
-                    for (run in line.runs) when {
-                        run.bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(run.text) }
-                        run.code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(run.text) }
-                        else -> append(run.text)
-                    }
-                    if (line.heading) addStyle(SpanStyle(fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.SemiBold, fontSize = 23.sp), start, length)
-                    if (line.bullet) addStyle(androidx.compose.ui.text.ParagraphStyle(
-                        textIndent = androidx.compose.ui.text.style.TextIndent(restLine = 18.sp)), start, length)
-                }
-            }
-        }
+        val text = noteTypography(source)
         Text(text, Modifier.fillMaxWidth().testTag("ophelia-notes/passage").padding(top = 8.dp),
             fontSize = 18.sp, lineHeight = 29.sp)
     }
@@ -447,5 +429,27 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
             })
         HorizontalDivider(color = if (focused) violet else colors.outline)
         if (value.length > 8000) Text("${value.length} / 8000", color = colors.error)
+    }
+}
+
+
+@Composable
+internal fun noteTypography(source: String, compact: Boolean = false): androidx.compose.ui.text.AnnotatedString {
+    val lines = remember(source) { NoteReading.lines(source) }
+    return remember(lines, compact) {
+        buildAnnotatedString {
+            lines.forEachIndexed { i, line ->
+                if (i > 0) append('\n')
+                val start = length
+                if (line.bullet) append("•  ")
+                for (run in line.runs) when {
+                    run.bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(run.text) }
+                    run.code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(run.text) }
+                    else -> append(run.text)
+                }
+                if (line.heading) addStyle(SpanStyle(fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.SemiBold, fontSize = if (compact) 18.sp else 23.sp), start, length)
+            }
+        }
     }
 }

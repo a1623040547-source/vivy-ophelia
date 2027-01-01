@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -659,7 +660,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
         }
         quote?.let { selected ->
             key(selected) {
-                QuotePreview(selected.label(zh), selected.sample, selected.excerpt, accent, zh, !sending) { quote = null }
+                QuotePreview(selected.label(zh), selected.sample, selected.excerpt, selected.chapterNumber == null, accent, zh, !sending) { quote = null }
             }
         }
         if (draft.length > 1500) Text("${draft.length} / 1600",
@@ -703,7 +704,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
 }
 
 @Composable
-private fun QuotePreview(source: String, sample: String, excerpt: String, accent: Color,
+private fun QuotePreview(source: String, sample: String, excerpt: String, note: Boolean, accent: Color,
                          zh: Boolean, removable: Boolean, remove: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     var expanded by remember { mutableStateOf(false) }
@@ -719,7 +720,13 @@ private fun QuotePreview(source: String, sample: String, excerpt: String, accent
                 Text(action, color = accent, style = MaterialTheme.typography.labelLarge)
             }
             Spacer(Modifier.height(4.dp))
-            if (expanded) Text(excerpt, Modifier.heightIn(max = 120.dp).verticalScroll(rememberScrollState()))
+            if (note) {
+                val display = noteTypography(excerpt, compact = true)
+                if (expanded) Text(display, Modifier.testTag("ophelia-notes/quote")
+                    .heightIn(max = 120.dp).verticalScroll(rememberScrollState()))
+                else Text(display.text.replace('\n', ' '), Modifier.testTag("ophelia-notes/quote"),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            } else if (expanded) Text(excerpt, Modifier.heightIn(max = 120.dp).verticalScroll(rememberScrollState()))
             else Text(sample, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(4.dp))
             Text(if (zh) "发送后，模型会收到摘录，聊天记录会保留这段文字。"
