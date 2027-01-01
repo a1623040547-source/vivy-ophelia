@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ReadingAccess(book: OpheliaBook, page: OpheliaPage, zh: Boolean, violet: Color, enabled: Boolean) {
     val summary = page.projection ?: return
@@ -43,8 +44,12 @@ internal fun ReadingAccess(book: OpheliaBook, page: OpheliaPage, zh: Boolean, vi
     }
     LaunchedEffect(page) { update(null) }
     HorizontalDivider()
-    Row(Modifier.fillMaxWidth().testTag("ophelia-share/access").padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+    FlowRow(
+        Modifier.fillMaxWidth().testTag("ophelia-share/access").padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Column(Modifier.align(Alignment.CenterVertically)) {
             Text(t("Matsumoto", "松本"), fontSize = 16.sp, fontWeight = FontWeight.Medium)
             Text(if (failure) t("Couldn’t verify access.", "无法核对授权状态。")
                 else if (shared == true) t("Vivy · $use", "Vivy · $use")
@@ -52,10 +57,10 @@ internal fun ReadingAccess(book: OpheliaBook, page: OpheliaPage, zh: Boolean, vi
                 else t("Checking access…", "正在核对授权…"), fontSize = 14.sp, lineHeight = 20.sp,
                 color = if (failure) colors.error else colors.onSurfaceVariant)
         }
-        if (failure) TextButton({ update(null) }, enabled = !updating) { Text(t("Retry", "重试")) }
+        if (failure) TextButton({ update(null) }, modifier = Modifier.align(Alignment.CenterVertically), enabled = !updating) { Text(t("Retry", "重试")) }
         else if (shared != null) OutlinedButton({
             if (shared == true) update(false) else confirm = true
-        }, enabled = enabled && !updating) {
+        }, modifier = Modifier.align(Alignment.CenterVertically), enabled = enabled && !updating) {
             Text(if (shared == true) t("Revoke", "撤回") else t("Share…", "共享…"), color = violet)
         }
     }
