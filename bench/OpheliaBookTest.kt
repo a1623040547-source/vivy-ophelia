@@ -4,6 +4,15 @@ import java.io.IOException
 import java.nio.file.Files
 
 fun main() {
+    val markup = "\n## At the river\nI heard **rain**.\n- A pause\n- A second look\nLast line in sight."
+    check(NoteReading.preview(markup) == "At the river")
+    val lines = NoteReading.lines(markup)
+    check(lines[1].heading && lines[2].runs.single { it.bold }.text == "rain")
+    check(lines.count { it.bullet } == 2 && lines.last().runs.last().text == "Last line in sight.")
+    check(NoteReading.preview("C# * 2") == "C# * 2")
+    check(NoteReading.preview("`**literal**`") == "**literal**")
+    check(NoteReading.lines("```\n## literal").last().runs.single().text == "## literal")
+    println("PASS private note reading, preview, literals and last line")
     val records = Files.createTempDirectory("ophelia-notes").toFile()
     try {
         val room = java.util.UUID.randomUUID().toString()

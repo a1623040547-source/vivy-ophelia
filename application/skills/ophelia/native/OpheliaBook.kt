@@ -283,3 +283,36 @@ internal object OpheliaAccess {
         return book.pages().firstOrNull { it.designUse?.key == purpose && it.shared }?.projection?.takeIf { it.isNotBlank() && it.length <= 512 }
     }
 }
+
+/** Display runs only. Editing, grants and quotes always use the stored source. */
+internal object NoteReading {
+    data class Run(val text: String, val bold: Boolean = false, val code: Boolean = false)
+    data class Line(val runs: List<Run>, val heading: Boolean = false, val bullet: Boolean = false)
+    private val marker = Regex("""^(#{1,4}|[-*])\s+(?=\S)""")
+    private val emphasis = Regex("""\*\*([^*]+)\*\*|`([^`]+)`""")
+
+    fun lines(source: String): List<Line> {
+        var fenced = false
+        return source.lineSequence().map { raw ->
+            if (raw.startsWith("```")) fenced = !fenced
+            if (fenced || raw.startsWith("```")) return@map Line(listOf(Run(raw, code = true)))
+            val prefix = marker.find(raw)?.value.orEmpty()
+            val heading = prefix.startsWith('#')
+            val text = raw.drop(prefix.length)
+            val runs = buildList {
+                var start = 0
+                for (token in emphasis.findAll(text)) {
+                    add(Run(text.substring(start, token.range.first)))
+                    val strong = token.groups[1]?.value
+                    add(Run(strong ?: token.groupValues[2], bold = strong != null, code = strong == null))
+                    start = token.range.last + 1
+                }
+                add(Run(text.substring(start)))
+            }
+            Line(runs, heading, prefix.isNotEmpty() && !heading)
+        }.toList()
+    }
+
+    fun preview(source: String): String = lines(source.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty())
+        .first().runs.joinToString("") { it.text }
+}

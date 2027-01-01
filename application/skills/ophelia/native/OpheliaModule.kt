@@ -19,6 +19,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -274,7 +278,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                     LazyColumn(Modifier.fillMaxSize()) {
                         item {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(date.format(Date(page.updatedAt)), Modifier.weight(1f), fontSize = 14.sp,
+                                Text(date.format(Date(page.updatedAt)).replace(" AM","\u00a0AM").replace(" PM","\u00a0PM"), Modifier.weight(1f), fontSize = 14.sp,
                                     color = colors.onSurfaceVariant)
                                 TextButton(onClick = { edit(page) }, enabled = !busy) {
                                     Text(t("Edit", "修订"), color = violet)
@@ -328,7 +332,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                     }
                 }
                 else -> {
-                    LazyColumn(Modifier.fillMaxWidth().weight(1f), state = index) {
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("ophelia-notes/index"), state = index) {
                         item {
                             ReadingAction(t("Write a note", "写笔记"), "", icon = "edit") { newNote() }
                             if (available.isNotEmpty()) ReadingAction(t("Find a conversation", "查找对话"), "", icon = "file") { picking = true }
@@ -337,7 +341,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                             Column(Modifier.fillMaxWidth().clickable { reading = entry }.padding(vertical = 18.dp)) {
                                 Text(date.format(Date(entry.updatedAt)), color = violet, fontSize = 14.sp)
                                 Spacer(Modifier.height(6.dp))
-                                Text(if (entry.isComparison) entry.designUse?.label(zh) ?: entry.situation else entry.situation.ifBlank { entry.observation }, fontFamily = FontFamily.Serif,
+                                Text(if (entry.isComparison) entry.designUse?.label(zh) ?: entry.situation else entry.situation.ifBlank { NoteReading.preview(entry.observation) }, fontFamily = FontFamily.Serif,
                                     fontSize = 23.sp, lineHeight = 30.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                                 if (entry.isComparison && entry.observation.isNotBlank()) {
                                     Spacer(Modifier.height(6.dp))
@@ -370,6 +374,30 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
         }
     }
 
+    @Composable private fun PrivateNote(source: String) {
+        val lines = remember(source) { NoteReading.lines(source) }
+        val text = remember(lines) {
+            buildAnnotatedString {
+                lines.forEachIndexed { i, line ->
+                    if (i > 0) append('\n')
+                    val start = length
+                    if (line.bullet) append("•  ")
+                    for (run in line.runs) when {
+                        run.bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(run.text) }
+                        run.code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(run.text) }
+                        else -> append(run.text)
+                    }
+                    if (line.heading) addStyle(SpanStyle(fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.SemiBold, fontSize = 23.sp), start, length)
+                    if (line.bullet) addStyle(androidx.compose.ui.text.ParagraphStyle(
+                        textIndent = androidx.compose.ui.text.style.TextIndent(restLine = 18.sp)), start, length)
+                }
+            }
+        }
+        Text(text, Modifier.fillMaxWidth().testTag("ophelia-notes/passage").padding(top = 8.dp),
+            fontSize = 18.sp, lineHeight = 29.sp)
+    }
+
     @Composable private fun Passage(entry: OpheliaPage, violet: Color, zh: Boolean, room: RoomPort) {
         fun t(en: String, cn: String) = if (zh) cn else en
         SelectionContainer {
@@ -387,7 +415,8 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                     if (!entry.isComparison) HorizontalDivider(Modifier.width(36.dp).padding(bottom = 15.dp), color = violet)
                     if (!entry.isComparison) Text(if (entry.situation.isEmpty()) t("Private note", "私人笔记") else t("Saved excerpt", "已保存的摘录"),
                         color = violet, fontSize = 14.sp)
-                    if (entry.isComparison || entry.situation.isBlank()) Text(entry.observation, fontSize = 18.sp, lineHeight = 29.sp)
+                    if (entry.isComparison) Text(entry.observation, fontSize = 18.sp, lineHeight = 29.sp)
+                    else if (entry.situation.isBlank()) PrivateNote(entry.observation)
                     else room.AssistantReply(entry.observation)
                 }
                 entry.confirmed?.let { note ->
