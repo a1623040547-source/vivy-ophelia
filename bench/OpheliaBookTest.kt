@@ -463,6 +463,18 @@ private fun testChapterOwnership(root: java.io.File) {
     open().append(translation, "Songs", "又一次相聚", "新的文字", listOf(0 to "女低音", 1 to "合唱团"), "合唱团", "Choir")
     val translated = open().books().first()
     check(translated.id == songs.id && translated.sources.takeLast(2).all { it.chapter == 2 })
+    val parts = chapters(translated.text)
+    val swapped = parts.reversed().joinToString("\n\n")
+    open().change(translated, swapped)
+    val reordered = open().books().first()
+    check(reordered.sources == translated.sources.map { it.copy(chapter = 2 - it.chapter) }) {
+        "Reordered chapters kept positional citations"
+    }
+    val conflicting = listOf(0,1,2).joinToString("\n\n") { i ->
+        parts[i].substringBefore('\n') + "\n" + parts[2-i].substringAfter('\n')
+    }
+    open().change(reordered, conflicting)
+    check(open().books().first().sources.filter { it.chapter != 1 }.all { it.chapter == -1 })
     // Simulate an older binary updating its own v1 file without the auxiliary index.
     java.io.RandomAccessFile(old, "rw").use {
         check(it.readInt() == 0x4f505601 && it.readUTF() == scope)
@@ -471,7 +483,7 @@ private fun testChapterOwnership(root: java.io.File) {
         it.seek(position)
         it.writeLong(generation + 2)
     }
-    check(open().books().first().text == translated.text)
+    check(open().books().first().text == conflicting)
     check(open().books().first().sources.all { it.chapter == -1 })
     check(checkNotNull(open().plan(rows("三重奏","返场曲"),true)).openings.isEmpty())
     println("PASS cross-language continuation and stale index after old writer")
@@ -505,6 +517,18 @@ private fun testEditorialEvidence(root: java.io.File) {
     val pair = listOf(row("Night walks"), row("Baking bread"))
     val first = checkNotNull(open().plan(pair + before, true))
     check(first.passages == pair)
+    check(runCatching {
+        open().append(first, "Paths", "A walk", pair.joinToString("\n") { it.quote },
+            pair.mapIndexed { i, row -> i to row.quote })
+    }.exceptionOrNull() is IllegalArgumentException) { "Raw transcript accepted as prose" }
+    val chinese = listOf(row("我喜欢清晨"),row("我喜欢夜晚"))
+    val copies = OpheliaShelf(root, uid(), "copies")
+    val copyPlan = checkNotNull(copies.plan(chinese))
+    for (body in listOf("我喜欢清晨我喜欢夜晚", "我喜欢夜晚 我喜欢清晨")) {
+        check(runCatching {
+            copies.append(copyPlan,"时间","日夜",body,chinese.mapIndexed { i, item -> i to item.quote })
+        }.exceptionOrNull() is IllegalArgumentException)
+    }
     check(open().plan(pair + before, true) == null)
     open().quiet(first)
     check(open().plan(pair.reversed() + before, true) == null)

@@ -240,7 +240,19 @@ internal class OpheliaShelf(root: File, room: String, project: String) {
             passage.copy(quote = text)
         }
         val spaces = Regex("[\\s\\p{Z}]+")
-        require(sources.map { it.quote.trim().replace(spaces, " ").lowercase() }.distinct().size == sources.size)
+        fun normalize(value: String) = value.trim().replace(spaces, " ").lowercase()
+        val extracts = sources.map { normalize(it.quote) }
+        require(extracts.distinct().size == sources.size)
+        // Reject verbatim transcript assembly in any order, including unspaced text.
+        val fragments = (extracts + plan.passages.map { normalize(it.quote) })
+            .map { it.replace(" ", "") }.filter { it.isNotEmpty() }.distinct()
+        val prose = normalize(body).replace(" ", "")
+        val copied = BooleanArray(prose.length + 1)
+        copied[0] = true
+        for (offset in prose.indices) if (copied[offset]) {
+            for (part in fragments) if (prose.startsWith(part, offset)) copied[offset + part.length] = true
+        }
+        require(!copied.last())
         val matches = state.books.filter { it.title.equals(title, true) }
         check(matches.size <= 1) { "Ambiguous book title" }
         val old = matches.singleOrNull()
@@ -275,8 +287,29 @@ internal class OpheliaShelf(root: File, room: String, project: String) {
             save(state.copy(books = remaining, dismissed = state.dismissed + old.sources.map { it.sourceUid }))
         } else {
             require(correction.isNotBlank() && correction.length <= 12000)
-            val retained = if (chapters(correction).size == chapters(old.text).size) old.sources
-                else old.sources.map { it.copy(chapter = -1) }
+            val original = chapters(old.text)
+            val revised = chapters(correction)
+            // A changed heading and a changed body may point to different chapters.
+            // Keep conflicting evidence at book level rather than guessing.
+            val positions = mutableMapOf<Int, Int>()
+            fun matches(key: (String) -> String): Map<Int,Int> {
+                val from = original.indices.filterNot { it in positions }.groupBy { key(original[it]) }
+                val used = positions.values.toSet()
+                val to = revised.indices.filterNot { it in used }.groupBy { key(revised[it]) }
+                return from.mapNotNull { (value, indices) ->
+                    val index = indices.singleOrNull() ?: return@mapNotNull null
+                    val dest = to[value]?.singleOrNull() ?: return@mapNotNull null
+                    if (value.isBlank()) null else index to dest
+                }.toMap()
+            }
+            positions.putAll(matches { it })
+            val byTitle = matches { it.substringBefore('\n').takeIf { title -> title.startsWith("## ") }.orEmpty() }
+            val byText = matches { it.substringAfter('\n', "").trim() }
+            val links = (byTitle.toList() + byText.toList()).distinct()
+            val origins = links.groupingBy { it.first }.eachCount()
+            val targets = links.groupingBy { it.second }.eachCount()
+            for ((from, to) in links) if (origins[from] == 1 && targets[to] == 1) positions[from] = to
+            val retained = old.sources.map { it.copy(chapter = positions[it.chapter] ?: -1) }
             val edited = old.copy(text = correction, sources = retained, revision = old.revision + 1,
                 updatedAt = System.currentTimeMillis(), corrected = true)
             save(state.copy(books = listOf(edited) + remaining))
