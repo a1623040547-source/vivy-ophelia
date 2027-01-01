@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -42,7 +43,7 @@ internal fun ReadingAccess(book: OpheliaBook, page: OpheliaPage, zh: Boolean, vi
     }
     LaunchedEffect(page) { update(null) }
     HorizontalDivider()
-    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().testTag("ophelia-share/access").padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(t("Matsumoto", "松本"), fontSize = 16.sp, fontWeight = FontWeight.Medium)
             Text(if (failure) t("Couldn’t verify access.", "无法核对授权状态。")
@@ -58,7 +59,7 @@ internal fun ReadingAccess(book: OpheliaBook, page: OpheliaPage, zh: Boolean, vi
             Text(if (shared == true) t("Revoke", "撤回") else t("Share…", "共享…"), color = violet)
         }
     }
-    if (confirm) AlertDialog(
+    if (confirm) AlertDialog(modifier = Modifier.testTag("ophelia-share/consent"),
         onDismissRequest = { confirm = false }, containerColor = colors.surface,
         title = { Text(t("Share with Matsumoto?", "共享给松本？")) },
         text = {
@@ -66,8 +67,8 @@ internal fun ReadingAccess(book: OpheliaBook, page: OpheliaPage, zh: Boolean, vi
                 Text(t("Only this preference, for Vivy · $use.", "仅共享这条偏好，用于 Vivy · $use。"))
                 Text(summary, Modifier.padding(vertical = 16.dp), fontFamily = FontFamily.Serif,
                     fontSize = 18.sp, lineHeight = 26.sp, color = colors.onSurface)
-                Text(t("This replaces your previous shared note. Editing makes it private. Revoking stops future reads but cannot recall model requests already sent.",
-                    "本次共享会替换之前的笔记。修订后需重新授权。撤回可阻止后续读取，已发出的请求无法收回。"))
+                Text(t("This replaces any previous shared preference, even for a different purpose. Editing makes it private. Revoking stops future reads but cannot recall model requests already sent.",
+                    "本次共享将替换之前共享的偏好，即使用途不同。修订后需重新授权。撤回可阻止后续读取，已发出的请求无法收回。"))
             }
         },
         confirmButton = { Button({ confirm = false; update(true) },

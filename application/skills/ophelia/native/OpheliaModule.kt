@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -61,8 +62,10 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                         page.dismiss()
                     }
                 }) {
-                    host.pages.open(if (zh) "个人笔记" else "Personal notes", scroll = false, privateInput = true) { archive ->
-                        Archive(host, zh, port, recent) { entry ->
+                    val actions = mutableStateOf<(@Composable () -> Unit)?>(null)
+                    host.pages.open(if (zh) "个人笔记" else "Personal notes", scroll = false, privateInput = true,
+                        action = { actions.value?.invoke() }) { archive ->
+                        Archive(host, zh, port, recent, actions) { entry ->
                             if (archive.isShowing && port.current()) {
                                 quote(writer.quote(entry))
                                 archive.dismiss()
@@ -80,7 +83,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
         Text(if (zh) "在应用中打开 Ophelia 即可聊天。" else "Open Ophelia in Applications to chat.")
     }
 
-    @Composable private fun Archive(host: Main, zh: Boolean, room: RoomPort, recent: () -> List<NoteSource>, quote: (OpheliaPage) -> Unit) {
+    @Composable private fun Archive(host: Main, zh: Boolean, room: RoomPort, recent: () -> List<NoteSource>, actions: MutableState<(@Composable () -> Unit)?>, quote: (OpheliaPage) -> Unit) {
         fun t(en: String, cn: String) = if (zh) cn else en
         val port = remember(host) { host.pages.top }
         val scope = rememberCoroutineScope()
@@ -113,8 +116,36 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
             error = ""
         }
         val page = reading
+        fun preference(entry: OpheliaPage) {
+            source = entry.confirmed?.purpose?.title.orEmpty()
+            words = entry.confirmed?.text.orEmpty()
+            summarizing = true
+            editing = true
+            error = ""
+        }
+        val toolbar by rememberUpdatedState<@Composable () -> Unit> {
+            if (page != null && !page.isComparison && !editing) key(page.id, page.revision) {
+                var expanded by remember { mutableStateOf(false) }
+                Box {
+                    IconButton({ expanded = true }, Modifier.semantics {
+                        contentDescription = t("Note options", "笔记选项")
+                    }, enabled = !busy) { Text("•••") }
+                    AnchoredMenu(expanded, { expanded = false }) {
+                        DropdownMenuItem({ Text(if (page.confirmed == null)
+                            t("Write a preference for Matsumoto…", "为松本写一条偏好…")
+                            else t("Edit your preference…", "编辑偏好…")) },
+                            { expanded = false; preference(page) })
+                    }
+                }
+            }
+        }
+        DisposableEffect(actions) {
+            actions.value = { toolbar() }
+            onDispose { actions.value = null }
+        }
+        val purpose = DesignUse.entries.singleOrNull { it.title == source }
         val changed = if (summarizing) words != page?.confirmed?.text.orEmpty() ||
-            source != (page?.confirmed?.purpose ?: DesignUse.READING).title
+            source != page?.confirmed?.purpose?.title.orEmpty()
         else (page != null && source != page.situation) || words != page?.observation.orEmpty()
         fun edit(entry: OpheliaPage) {
             source = entry.situation
@@ -229,18 +260,33 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                     val scoped = summarizing || page?.isComparison == true
                     val limit = if (scoped) 512 else 8000
                     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
-                        if (scoped) {
+                        if (summarizing) {
+                            Text(t("Your preference", "你的偏好"), Modifier.testTag("ophelia-share/draft"),
+                                fontFamily = FontFamily.Serif, fontSize = 22.sp)
+                            Text(t("Write what you prefer in Vivy. Your note stays private.",
+                                "写下你使用 Vivy 时的偏好。原笔记保持私密。"), Modifier.padding(vertical = 12.dp))
+                            DesignUse.entries.forEach { use ->
+                                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    .selectable(use == purpose, !busy, Role.RadioButton) { source = use.title },
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    RadioButton(use == purpose, null, colors = RadioButtonDefaults.colors(selectedColor = violet))
+                                    Text(use.label(zh), Modifier.padding(start = 12.dp))
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                        } else if (scoped) {
                             Text(requireNotNull(page?.designUse).label(zh), color = violet)
                             Spacer(Modifier.height(16.dp))
                         } else if (page != null && page.situation.isNotBlank()) {
                             PaperField(t("Source", "来源"), "", source, violet, true, !busy) { source = it }
                             Spacer(Modifier.height(22.dp))
                         }
-                        PaperField(if (scoped) t("Correct text", "修订内容") else t("Note", "笔记"),
+                        PaperField(if (summarizing) t("For Matsumoto", "给松本") else if (scoped) t("Correct text", "修订内容") else t("Note", "笔记"),
                             t("In your own words", "写下自己的想法"), words, violet, false, !busy) { words = it }
                         if (scoped && words.length > 450) Text("${words.length} / 512",
                             color = if (words.length > limit) colors.error else colors.onSurfaceVariant)
                         Text(when {
+                            summarizing && page?.confirmed == null -> t("Save privately first. You decide whether to share.", "先私存，再决定是否共享。")
                             summarizing && words.isBlank() -> t("Remove this preference and revoke access.", "移除偏好并撤销授权。")
                             scoped -> t("Editing ends future access.", "修订后会撤销授权。")
                             page?.confirmed != null -> t("Editing clears the preference and its access.", "修订将清除偏好及授权。")
@@ -252,7 +298,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                                     when {
                                         page == null -> bookNow.add("", words)
                                         summarizing -> bookNow.confirmDesign(page,
-                                            requireNotNull(page.confirmed).purpose, words.takeIf { it.isNotBlank() })
+                                            requireNotNull(purpose), words.takeIf { it.isNotBlank() })
                                         page.isComparison -> bookNow.designNote(page, requireNotNull(page.designUse), words)
                                         else -> bookNow.revise(page, source, words)
                                     }
@@ -265,8 +311,10 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                             }
                         }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             enabled = !busy && changed && source.length <= 8000 && words.length <= limit &&
-                                (words.isNotBlank() || summarizing || (!scoped && source.isNotBlank())), colors = button) {
+                                (!summarizing || purpose != null) &&
+                                (words.isNotBlank() || (summarizing && page?.confirmed != null) || (!scoped && source.isNotBlank())), colors = button) {
                             Text(when {
+                                summarizing && page?.confirmed == null -> t("Save privately", "仅为自己保存")
                                 summarizing && words.isBlank() -> t("Remove", "移除")
                                 page == null -> t("Save privately", "仅为自己保存")
                                 else -> t("Save changes", "保存修改")
@@ -292,10 +340,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                             ReadingAction(t("Quote in chat", "在对话中引用"), "", !busy) { quote(page) }
                             page.confirmed?.let { prior ->
                                 ReadingAction(t("Correct text", "修订内容"), prior.purpose.label(zh), !busy) {
-                                    source = prior.purpose.title
-                                    words = prior.text
-                                    summarizing = true
-                                    editing = true
+                                    preference(page)
                                 }
                             }
                             if (page.designUse != null) ReadingAccess(bookNow, page, zh, violet, !busy)

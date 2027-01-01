@@ -137,6 +137,7 @@ fun main() {
         val unrelated = book0.add("private fixture", "not for discussion")
         check(OpheliaBook.index(root) == setOf(saved.id, unrelated.id))
         val before = OpheliaQuote.select(room, "/project", saved)
+        check(before.data(root,room,"/project").startsWith("Quoted saved exchange"))
         check("An echo" in before.data(root,room,"/project"))
         check("private fixture" !in before.data(root,room,"/project"))
         check(runCatching { before.data(root, room, "/other") }.isFailure)
