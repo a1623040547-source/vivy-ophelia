@@ -338,7 +338,7 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
                             Passage(page, violet, zh, room)
                             ReadingAction(t("Quote in chat", "在对话中引用"), "", !busy) { quote(page) }
                             page.confirmed?.let { prior ->
-                                ReadingAction(t("Correct text", "修订内容"), prior.purpose.label(zh), !busy) {
+                                ReadingAction(t("Edit preference", "编辑偏好"), prior.purpose.label(zh), !busy) {
                                     preference(page)
                                 }
                             }

@@ -73,7 +73,7 @@ internal fun ReadingAccess(book: OpheliaBook, page: OpheliaPage, zh: Boolean, vi
         },
         confirmButton = { Button({ confirm = false; update(true) },
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xff352049), contentColor = Color.White)) {
-            Text(t("Share note", "共享笔记"))
+            Text(t("Share", "共享偏好"))
         } },
         dismissButton = { TextButton({ confirm = false }) { Text(t("Cancel", "取消"), color = colors.onSurface) } }
     )
