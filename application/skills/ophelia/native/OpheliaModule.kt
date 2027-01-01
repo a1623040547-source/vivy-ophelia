@@ -123,24 +123,23 @@ internal class OpheliaModule : SkillModule, SkillPages, SideRoom, TaskPreference
             editing = true
             error = ""
         }
-        val toolbar by rememberUpdatedState<@Composable () -> Unit> {
-            if (page != null && !page.isComparison && !editing) key(page.id, page.revision) {
-                var expanded by remember { mutableStateOf(false) }
-                Box {
-                    IconButton({ expanded = true }, Modifier.semantics {
-                        contentDescription = t("Note options", "笔记选项")
-                    }, enabled = !busy) { Text("•••") }
-                    AnchoredMenu(expanded, { expanded = false }) {
-                        DropdownMenuItem({ Text(if (page.confirmed == null)
-                            t("Write a preference for Matsumoto…", "为松本写一条偏好…")
-                            else t("Edit your preference…", "编辑偏好…")) },
-                            { expanded = false; preference(page) })
+        DisposableEffect(actions, page, editing, busy) {
+            actions.value = if (page == null || page.isComparison || editing) null else {
+                @Composable {
+                    var expanded by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton({ expanded = true }, Modifier.semantics {
+                            contentDescription = t("Note options", "笔记选项")
+                        }, enabled = !busy) { Text("•••") }
+                        AnchoredMenu(expanded, { expanded = false }) {
+                            DropdownMenuItem({ Text(if (page.confirmed == null)
+                                t("Write a preference for Matsumoto…", "为松本写一条偏好…")
+                                else t("Edit your preference…", "编辑偏好…")) },
+                                { expanded = false; preference(page) })
+                        }
                     }
                 }
             }
-        }
-        DisposableEffect(actions) {
-            actions.value = { toolbar() }
             onDispose { actions.value = null }
         }
         val purpose = DesignUse.entries.singleOrNull { it.title == source }
