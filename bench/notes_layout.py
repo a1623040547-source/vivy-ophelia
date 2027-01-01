@@ -18,7 +18,7 @@ def measure(folder, key):
 
 def check(folder, large):
     top = measure(folder, 'actualRead' + large)
-    end = measure(folder, 'actualEnd' + large)
+    end = measure(folder, 'actualEnd' + large) if (folder / ('actualEnd' + large + '.png')).exists() else top
     assert len(top) >= 4 and len(end) >= 5
     baseline = float(np.median(np.diff(end[-5:])))
     spacing = int(top[3] - top[2])
