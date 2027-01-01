@@ -664,9 +664,15 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
         }
         if (draft.length > 1500) Text("${draft.length} / 1600",
             color = if (draft.length > 1600) colors.error else colors.onSurfaceVariant)
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp)
-            .background(colors.surfaceVariant, RoundedCornerShape(26.dp)).padding(horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically) {
+        val voice = if (roomId == null) null else draftVoice(host, port to roomId, draft, 1600, colors.onSurface,
+                editable && ready, { port.current() && thread?.room == roomId }) { text ->
+                openingBlocked = true
+                draft = text
+                thread?.edit(text) { host.noBackupFilesDir }
+            }
+        VoiceSurface(voice, Modifier.fillMaxWidth().padding(top = 10.dp)
+            .background(colors.surfaceVariant, RoundedCornerShape(26.dp)).padding(horizontal = 2.dp)) {
+          Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (roomId != null) port.AttachmentButton(roomId, zh, editable && ready)
             BasicTextField(draft, { text ->
                 openingBlocked = true
@@ -680,12 +686,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                     if (draft.isEmpty()) Text(t("Message Ophelia", "和 Ophelia 聊聊"), color = colors.onSurfaceVariant)
                     field()
                 })
-            if (roomId != null) VoiceDraftButton(host, port to roomId, draft, 1600, colors.onSurface,
-                editable && ready, { port.current() && thread?.room == roomId }) { text ->
-                openingBlocked = true
-                draft = text
-                thread?.edit(text) { host.noBackupFilesDir }
-            }
+            voice?.mic?.invoke()
             IconButton(onClick = { send() }, enabled = canSend, modifier = Modifier.semantics {
                 contentDescription = t("Send", "发送")
             }) {
@@ -696,6 +697,7 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                         drawLine(colors.surface, top, end, 2.dp.toPx(), StrokeCap.Round)
                 }
             }
+          }
         }
     }
 }
