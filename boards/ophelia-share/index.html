@@ -10,7 +10,7 @@ button:focus-visible,.scroll:focus-visible{outline:2px solid #6b4690;outline-off
 #desc{margin:9px 0 0;min-height:2.95em}figure{margin:0;position:relative;background:white;width:100%;box-shadow:0 0 0 1px #24202b09}
 [hidden]{display:none!important}img{display:block;width:100%}
 .reader{font-family:Roboto,Arial,sans-serif;font-size:16px;display:flex;flex-direction:column;height:clamp(400px,calc(100dvh - 156px),790px);color:#1a191b}
-.reader.large{font-size:25.6px}
+.reader.large{font-size:29px}
 .top{display:grid;grid-template-columns:54px 1fr 54px;align-items:center;min-height:60px;flex:none;font-size:1.1875em;font-weight:600;text-align:center;line-height:1.2;padding-block:6px}
 svg{fill:none;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;width:22px;height:22px;stroke-width:1.8}
 .top svg{justify-self:center;position:relative;left:3px}
@@ -43,6 +43,9 @@ textarea{width:100%;font:18px/1.45 Georgia,serif;padding:12px;border:1px solid #
 .act{display:flex;justify-content:flex-end;gap:8px;margin-top:16px;flex-wrap:wrap}.primary{color:white;background:#352049;border-radius:24px;padding-inline:19px}.primary:active{background:#503364}
 #grant{border:1px solid #8e839a;border-radius:25px;padding-inline:18px}#correct{margin-right:-10px}#proof{max-height:32dvh;overflow:auto}
 @media(min-width:460px){body{background:#f4f3f5}main{background:white}}
+#access .recipient{overflow-wrap:normal;row-gap:6px}
+#status{font-size:.875em}
+#grant{font-size:.875em;flex:none;padding:8px 20px;border:1px solid #bdb9c0;border-radius:2em;color:#563982}
 </style>
 <main><div class=reader><div class=top><svg aria-hidden=true viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Personal notes<button id=more aria-expanded=false aria-controls=menu aria-label="Note options">•••</button></div>
 <div id=menu hidden><button id=write>Write a preference for Matsumoto…</button></div>
@@ -59,7 +62,7 @@ textarea{width:100%;font:18px/1.45 Georgia,serif;padding:12px;border:1px solid #
 <section hidden id=access aria-live=polite>
 <div class=row><strong>Your preference</strong><button id=correct>Edit</button></div>
 <small id=purpose></small><blockquote id=summary></blockquote>
-<div class=row><div>Matsumoto<small id=status></small></div><button id=grant>Share…</button></div>
+<div class="row recipient"><div>Matsumoto<small id=status></small></div><button id=grant>Share…</button></div>
 </section></div></div></main>
 <dialog id=editor aria-labelledby=title><h3 id=title>Write a preference</h3>
 <p>In your own words, tell Matsumoto what you prefer in Vivy. Your note stays private.</p>
@@ -104,5 +107,9 @@ if(shared){shared=false;show();return}
 $('#scope').textContent='Vivy · '+use;$('#proof').textContent=pref;ch.showModal()
 }
 $('#approve').onclick=()=>{shared=true;ch.close();show()}
+if(location.hash==='#access-large'||location.hash==='#access'){
+ document.querySelector('.reader').classList.toggle('large',location.hash==='#access-large')
+ pref='I prefer short paragraphs.';use='Reading layout';show()
+}
 </script></html>
 <script type="application/json" id="spec">{"pages": [{"id": "draft", "state": "Private preference", "components": ["Purpose", "Preference"], "interactions": ["Select purpose", "Save privately"], "constraints": ["Never prefill a private note", "No automatic grant"], "checks": ["No source in confirmation", "Revocation blocks new reads"]}, {"id": "consent", "state": "Matsumoto consent", "components": ["Summary", "Scope"], "interactions": ["Cancel", "Share"], "constraints": ["Never prefill a private note", "No automatic grant"], "checks": ["No source in confirmation", "Revocation blocks new reads"]}, {"id": "access", "state": "Preference access", "components": ["Recipient", "Status"], "interactions": ["Share", "Revoke"], "constraints": ["Never prefill a private note", "No automatic grant"], "checks": ["No source in confirmation", "Revocation blocks new reads"]}]}</script>
