@@ -680,6 +680,12 @@ internal fun OpheliaChat(host: Main, port: RoomPort, zh: Boolean, book: (Ophelia
                     if (draft.isEmpty()) Text(t("Message Ophelia", "和 Ophelia 聊聊"), color = colors.onSurfaceVariant)
                     field()
                 })
+            if (roomId != null) VoiceDraftButton(host, port to roomId, draft, 1600, colors.onSurface,
+                editable && ready, { port.current() && thread?.room == roomId }) { text ->
+                openingBlocked = true
+                draft = text
+                thread?.edit(text) { host.noBackupFilesDir }
+            }
             IconButton(onClick = { send() }, enabled = canSend, modifier = Modifier.semantics {
                 contentDescription = t("Send", "发送")
             }) {
