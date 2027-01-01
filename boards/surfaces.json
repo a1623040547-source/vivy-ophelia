@@ -1,12 +1,14 @@
 {
   "ophelia-notes": {
-    "sha256": "3f911cbb6b7b831a6c37b6f0a820c2ce463fdebf5b3d5f815cdc1360523966e5",
+    "sha256": "8f0b9f5f8f7462c488b276db72ce4d8147f38d3fa9bbe028ef205c72fa679bfd",
     "targets": [
       "index",
-      "passage"
+      "passage",
+      "quote"
     ],
     "sources": [
-      "application/skills/ophelia/native/OpheliaModule.kt"
+      "application/skills/ophelia/native/OpheliaModule.kt",
+      "application/skills/ophelia/native/OpheliaChat.kt"
     ]
   }
 }

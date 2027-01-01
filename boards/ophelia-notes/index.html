@@ -44,6 +44,25 @@ footer p{margin:0 0 10px}
 #photos{width:100%;min-height:44px;background:#fff;border:1px solid #d8d6d9;color:#302638;font-size:16px;padding-inline:8px;border-radius:7px;margin-top:9px}
 .large .top{font-size:1.05em}
 footer button{padding:0 12px;background:white}
+button.quote{background:none;border-radius:0;width:100%;text-align:left;color:inherit}
+#quoteDemo{width:min(100%,440px);max-width:100vw;padding:14px 18px max(16px,env(safe-area-inset-bottom));background:white;border:0;color:#1a191b;border-radius:20px;max-height:94dvh;overflow-y:auto;font:16px/1.5 Roboto,Arial,sans-serif}
+#quoteDemo::backdrop{background:#16131f66}
+#quoteDemo.big{font-size:1.6rem}
+#quoteDemo header{display:flex;justify-content:space-between;align-items:center;padding:0;gap:8px}
+#quoteDemo header b{font:1.25em Georgia,serif}
+#quoteDemo button{background:transparent;flex:none;min-width:44px;font-size:.875em;color:#583490;padding:0 4px}
+#quoteDemo .card{border-radius:15px;background:#f5f5f5;margin:12px 0 10px;padding:0 12px 12px}
+#quoteDemo .bar{display:flex;align-items:center;flex-wrap:wrap;gap:4px;color:#583490}
+.bar span{margin-right:auto;font-size:.82em;font-weight:550}
+#quoteDemo #remove{color:#616163;font-size:1.25em;margin-right:-10px}
+#quoteDemo h2{font-size:1.25em;margin:0 0 .35em}
+#quoted{max-height:34dvh;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;scrollbar-width:thin}
+#quoted p,#quoted ul{margin:0 0 .32em}
+#quoted p:last-child{margin:0}
+#quoteDemo small{display:block;font-size:.81em;line-height:1.4;color:#59575c;margin-top:8px}
+.composer{display:flex;align-items:center;gap:12px;color:#646467;border-radius:38px;background:#f5f5f5;padding:6px 10px 6px 17px;min-height:48px;font-size:1em}
+.composer span{margin-left:auto;background:#aaa;color:white;display:grid;place-items:center;border-radius:50%;width:36px;height:36px;flex:none}
+#tryQuote{color:#583490;margin-bottom:8px}
 </style>
 <main>
 <header><h1>Ophelia · Note reader</h1>
@@ -66,10 +85,21 @@ footer button{padding:0 12px;background:white}
 <ul><li>A pause</li><li>A second look</li></ul>
 <p>The path along the water felt quiet. I chose to walk slowly. The path along the water felt quiet. I chose to walk slowly. The path along the water felt quiet. I chose to walk slowly.</p>
 <p id=last>Last line in sight.</p></article>
-<div class=quote>Quote in chat <svg aria-hidden=true viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></div>
+<button class=quote id=openQuote>Quote in chat <svg aria-hidden=true viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
 </div></div></figure>
-<footer><p>Use the back arrow to see the list. Tap “At the river” to reopen the note.</p><p>The four 1284 captures are original Android screens. Both text sizes are reading studies. The heading, emphasis and list render in place. Editing should keep the original Markdown.</p>
-<p>The note has no source passage or generated summary. The quote row follows the last line. Editing, deletion and quoting are shown for position only.</p></footer>
+<dialog id=quoteDemo aria-labelledby=quoteName>
+<header><b id=quoteName>Ophelia</b><button id=closeQuote>Back to note</button></header>
+<div class=card>
+<div class=bar><span>Note · v1</span><button id=toggleQuote aria-expanded=false aria-controls=quoted>Expand</button><button id=remove aria-label="Remove quoted note">×</button></div>
+<div id=brief>At the river · I heard rain.</div>
+<div id=quoted hidden tabindex=0 role=region aria-label="Quoted text"></div>
+<small>Sent to your model with this message and kept in chat.</small>
+</div>
+<div class=composer aria-hidden=true>＋　Message Ophelia<span>↑</span></div>
+<small id=quoteStatus role=status></small>
+</dialog>
+<footer><button id=tryQuote>Review quote in chat</button><p>Use the back arrow to see the list. Tap “At the river” to reopen the note.</p><p>The four 1284 captures are original Android screens. Both text sizes are reading studies. The heading, emphasis and list render in place. Editing should keep the original Markdown.</p>
+<p>The note has no source passage or generated summary. The quote row follows the last line. Quote in chat opens a local preview. Editing and deletion are illustrative. The stored Markdown stays unchanged.</p></footer>
 </main>
 <script>
 const $=s=>document.querySelector(s),pane=$('.scroll'),reader=$('.reader')
@@ -108,4 +138,28 @@ buttons.forEach((button,i)=>button.onclick=()=>{
  else if(anchor&&!prior&&pane.scrollTop>0)pane.scrollTop+=anchor.getBoundingClientRect().top-pane.getBoundingClientRect().top-offset
  else pane.scrollTop=0
 })
-</script><script id="spec" type="application/json">{"pages": [{"id": "index", "state": "Saved private notes", "components": ["date", "first nonempty line"], "interactions": ["Open note"], "constraints": ["Keep raw text in editor"], "checks": ["No Markdown marks in title"]}, {"id": "passage", "state": "Reading a private note", "components": ["Private note", "title", "list", "Quote in chat"], "interactions": ["Scroll", "Back", "Edit"], "constraints": ["100% and 160% font", "No fixed action overlay"], "checks": ["Last line and quote visible", "Original Markdown in editor"]}]}</script></html>
+const dialog=$('#quoteDemo')
+$('#quoted').innerHTML=$('article').innerHTML.replace(/<div class="kind">.*?<\/div>/,'')
+$('#quoted').querySelectorAll('[id]').forEach(el=>el.removeAttribute('id'))
+function expandQuote(on){
+ $('#toggleQuote').textContent=on?'Collapse':'Expand'
+ $('#toggleQuote').setAttribute('aria-expanded',on)
+ $('#quoted').hidden=!on
+ $('#brief').hidden=on
+ if(on)$('#quoted').scrollTop=0
+}
+$('#openQuote').onclick=$('#tryQuote').onclick=()=>{
+ dialog.classList.toggle('big',reader.classList.contains('large'))
+ $('.card').hidden=false
+ expandQuote(false)
+ $('#quoteStatus').textContent='Offline design study. Nothing is sent.'
+ dialog.showModal()
+}
+$('#toggleQuote').onclick=()=>expandQuote($('#quoted').hidden)
+$('#closeQuote').onclick=()=>dialog.close()
+$('#remove').onclick=()=>{
+ $('.card').hidden=true
+ $('#quoteStatus').textContent='Quote removed from the draft. The private note is unchanged.'
+ $('#closeQuote').focus()
+}
+</script><script id="spec" type="application/json">{"pages": [{"id": "index", "state": "Saved private notes", "components": ["date", "first nonempty line"], "interactions": ["Open note"], "constraints": ["Keep raw text in editor"], "checks": ["No Markdown marks in title"]}, {"id": "passage", "state": "Reading a private note", "components": ["Private note", "title", "list", "Quote in chat"], "interactions": ["Scroll", "Back", "Edit"], "constraints": ["100% and 160% font", "No fixed action overlay"], "checks": ["Last line and quote visible", "Original Markdown in editor"]}, {"id": "quote", "state": "Quote awaiting confirmation", "components": ["Note version", "excerpt", "privacy"], "interactions": ["Expand", "Remove quote"], "constraints": ["No automatic send"], "checks": ["Readable list", "No effect on actual source"]}]}</script></html>
