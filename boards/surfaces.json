@@ -10,5 +10,17 @@
       "application/skills/ophelia/native/OpheliaModule.kt",
       "application/skills/ophelia/native/OpheliaChat.kt"
     ]
+  },
+  "ophelia-share": {
+    "sha256": "bb0ebca00d6b9ff3abb41c7c3e968acbe5995a136bc43af8ca3b2d789dd6c6a1",
+    "targets": [
+      "draft",
+      "consent",
+      "access"
+    ],
+    "sources": [
+      "application/skills/ophelia/native/OpheliaModule.kt",
+      "application/skills/ophelia/native/OpheliaComparison.kt"
+    ]
   }
 }

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Ophelia · Sharing a preference</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f2f4;color:#1b191c;margin:0;font:15px/1.45 system-ui,sans-serif}main{margin:auto;max-width:440px}header,footer{padding:12px 14px}
+h1{font-size:17px;font-weight:650;letter-spacing:-.2px;margin:0 0 10px}nav{display:flex;gap:3px;background:#e8e6eb;border-radius:13px;padding:3px}
+button{background:transparent;min-height:44px;color:#38333f;border:0;cursor:pointer;border-radius:10px;font-size:14px;flex:1;font-weight:550}button[aria-pressed=true]{background:white;color:#452565;box-shadow:0 1px 2px #34244017}
+button:focus-visible,.scroll:focus-visible{outline:2px solid #6b4690;outline-offset:-2px}#desc,footer{font-size:13px;color:#59545e}
+#desc{margin:9px 0 0;min-height:2.95em}figure{margin:0;position:relative;background:white;width:100%;box-shadow:0 0 0 1px #24202b09}
+[hidden]{display:none!important}img{display:block;width:100%}
+.reader{font-family:Roboto,Arial,sans-serif;font-size:16px;display:flex;flex-direction:column;height:clamp(400px,calc(100dvh - 156px),790px);color:#1a191b}
+.reader.large{font-size:25.6px}
+.top{display:grid;grid-template-columns:54px 1fr 54px;align-items:center;min-height:60px;flex:none;font-size:1.1875em;font-weight:600;text-align:center;line-height:1.2;padding-block:6px}
+svg{fill:none;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;width:22px;height:22px;stroke-width:1.8}
+.top svg{justify-self:center;position:relative;left:3px}
+.scroll{min-height:0;overflow-y:auto;overflow-wrap:anywhere;padding:12px 22px max(30px,env(safe-area-inset-bottom));scrollbar-width:thin}
+.tools{display:flex;align-items:center;gap:0 8px;flex-wrap:wrap;color:#6c6b6d;font-size:.875em;line-height:1.5}
+.tools time{flex:1 1 auto;min-width:min(100%,11em);letter-spacing:.01em}
+.tools>span{margin-left:auto;display:flex;align-items:center;gap:12px;min-height:48px}
+.tools b{color:#583490;display:grid;place-items:center;min-width:48px;font-weight:550}
+.tools svg{width:20px;height:20px;margin-inline:14px}
+article{font-size:1.125em;line-height:1.56;letter-spacing:.012em}
+.kind{font-size:.778em;color:#59358b;letter-spacing:.025em;line-height:1.5}
+.kind:before{display:block;content:'';width:36px;height:1px;background:#59358b;margin:20px 0 16px}
+h2{font:500 1.38em/1.22 Georgia,'Times New Roman',serif;color:#201827;letter-spacing:-.015em;margin:.3em 0 .45em}
+article p,ul{margin:0 0 .5em}ul{padding-inline-start:1.15em}
+li::marker{font-size:.8em}
+.quote{margin-top:30px;display:flex;align-items:center;gap:10px;justify-content:space-between;min-height:58px;padding:12px 4px;border-top:1px solid #e0dfe1;font-weight:550;font-size:1.0625em;line-height:1.35}
+.quote svg{color:#583490;flex:none}
+footer p{margin:0 0 10px}
+ 
+body{background:white}main{position:relative}.reader{height:100vh;height:100dvh}button{font:500 16px/1.35 Roboto,Arial,sans-serif;color:#583583;padding:8px 13px;flex:none}button:active{background:#efeaf4}button:disabled{opacity:.43;cursor:default}
+#more{color:#19181a;font:bold 18px Arial;letter-spacing:2px}#menu{position:absolute;right:12px;top:53px;z-index:2;padding:5px;background:white;border-radius:14px;box-shadow:0 4px 22px #23133228;border:1px solid #efecf1}
+#menu button{color:#211f24;min-height:50px}article p,ul{margin:0}h2{margin-bottom:.19em}
+#access{border-top:1px solid #dedde1;margin-top:10px;padding:16px 0 18px}
+.row{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
+small{display:block;font:14px/1.5 Roboto,Arial,sans-serif;color:#615d65}blockquote{font:19px/1.45 Georgia,serif;margin:10px 0 17px;white-space:pre-wrap;overflow-wrap:anywhere}
+dialog{color:inherit;border:none;max-height:90dvh;width:min(92vw,390px);border-radius:22px;padding:22px;overflow:auto;font:16px/1.5 Roboto,Arial,sans-serif}dialog::backdrop{background:#16101f65}
+dialog h3{font-size:21px;margin:0 0 10px;line-height:1.3}dialog p{margin:0 0 12px}
+label{display:flex;align-items:center;gap:10px;min-height:44px}input{accent-color:#583583;width:19px;height:19px;margin:0}
+textarea{width:100%;font:18px/1.45 Georgia,serif;padding:12px;border:1px solid #807888;border-radius:10px;resize:vertical;display:block;color:inherit;margin:10px 0}
+.act{display:flex;justify-content:flex-end;gap:8px;margin-top:16px;flex-wrap:wrap}.primary{color:white;background:#352049;border-radius:24px;padding-inline:19px}.primary:active{background:#503364}
+#grant{border:1px solid #8e839a;border-radius:25px;padding-inline:18px}#correct{margin-right:-10px}#proof{max-height:32dvh;overflow:auto}
+@media(min-width:460px){body{background:#f4f3f5}main{background:white}}
+</style>
+<main><div class=reader><div class=top><svg aria-hidden=true viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Personal notes<button id=more aria-expanded=false aria-controls=menu aria-label="Note options">•••</button></div>
+<div id=menu hidden><button id=write>Write a preference for Matsumoto…</button></div>
+<div class=scroll tabindex=0 role=region aria-label="Private note">
+<div class=tools><time datetime="2027-01-01T18:20">Jan 1, 2027 <span style="display:inline;white-space:nowrap">6:20 PM</span></time><span><b>Edit</b><svg role=img aria-label="Delete" viewBox="0 0 24 24"><path d="M3 5h18M9 2h6M5 5l1 16h12l1-16M10 9v8m4-8v8"/></svg></span></div>
+<article><div class=kind>Private note</div>
+<h2>At the river</h2>
+<p>I heard <strong>rain</strong>.</p>
+<ul><li>A pause</li><li>A second look</li></ul>
+<p>The path along the water felt quiet. I chose to walk slowly. The path along the water felt quiet. I chose to walk slowly. The path along the water felt quiet. I chose to walk slowly.</p>
+<p id=last>Last line in sight.</p></article>
+
+<div class=quote>Quote in chat <svg aria-hidden=true viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></div>
+<section hidden id=access aria-live=polite>
+<div class=row><strong>Your preference</strong><button id=correct>Edit</button></div>
+<small id=purpose></small><blockquote id=summary></blockquote>
+<div class=row><div>Matsumoto<small id=status></small></div><button id=grant>Share…</button></div>
+</section></div></div></main>
+<dialog id=editor aria-labelledby=title><h3 id=title>Write a preference</h3>
+<p>In your own words, tell Matsumoto what you prefer in Vivy. Your note stays private.</p>
+<label><input type=radio name=use value="Reading layout">Reading layout</label>
+<label><input type=radio name=use value="Interaction design">Interaction design</label>
+<textarea rows=4 aria-label="Your preference" placeholder="Write your preference…" autocomplete=off></textarea>
+<small id=hint></small><div class=act><button onclick="this.closest('dialog').close()">Cancel</button><button class=primary id=save>Save privately</button></div></dialog>
+<dialog id=check aria-labelledby=q><h3 id=q>Share with Matsumoto?</h3><p>Only this preference, for <strong id=scope></strong>. Your note stays private.</p><blockquote id=proof tabindex=0></blockquote>
+<small>This replaces any preference you’ve shared with Matsumoto, even for a different purpose. Editing ends access. Revoking stops future reads but can’t recall model requests already sent.</small>
+<div class=act><button onclick="this.closest('dialog').close()">Cancel</button><button id=approve class=primary>Share</button></div></dialog>
+<script>
+const $=s=>document.querySelector(s), radios=[...document.querySelectorAll('input')],t=$('textarea'),m=$('#menu'),ed=$('#editor'),ch=$('#check'),save=$('#save')
+let pref='',use='',shared=false
+function menu(open){m.hidden=!open;$('#more').setAttribute('aria-expanded',String(open))}
+$('#more').onclick=()=>menu(m.hidden)
+document.addEventListener('click',e=>{if(!e.target.closest('#menu,#more'))menu(false)})
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!m.hidden){menu(false);$('#more').focus()}})
+const selected=()=>radios.find(r=>r.checked)?.value||''
+function validate(){
+const n=t.value.length,remove=pref&&!t.value.trim()
+save.textContent=remove?'Remove':'Save privately'
+save.disabled=!selected()||n>512||(!pref&&!t.value.trim())||(t.value===pref&&selected()===use)
+$('#hint').textContent=(n>450?n+' / 512 · ':'')+(remove?'Remove this preference and revoke access.':shared?'Saving ends access. Share again to grant access.':'Saving does not share this preference.')
+}
+ed.oninput=validate
+$('#write').onclick=$('#correct').onclick=()=>{
+menu(false);t.value=pref;radios.forEach(r=>r.checked=r.value===use)
+$('#title').textContent=pref?'Edit your preference':'Write a preference'
+validate();ed.showModal()
+}
+function show(){
+$('#access').hidden=!pref
+$('#write').textContent=pref?'Edit your preference…':'Write a preference for Matsumoto…'
+$('#purpose').textContent='Vivy · '+use;$('#summary').textContent=pref
+$('#status').textContent=shared?'Shared · Vivy · '+use:'Private'
+$('#grant').textContent=shared?'Revoke':'Share…'
+if(pref)$('#access').scrollIntoView({block:'nearest'})
+}
+save.onclick=()=>{pref=t.value.trim()?t.value:'';use=pref?selected():'';shared=false;ed.close();show()}
+$('#grant').onclick=()=>{
+if(shared){shared=false;show();return}
+$('#scope').textContent='Vivy · '+use;$('#proof').textContent=pref;ch.showModal()
+}
+$('#approve').onclick=()=>{shared=true;ch.close();show()}
+</script></html>
+<script type="application/json" id="spec">{"pages": [{"id": "draft", "state": "Private preference", "components": ["Purpose", "Preference"], "interactions": ["Select purpose", "Save privately"], "constraints": ["Never prefill a private note", "No automatic grant"], "checks": ["No source in confirmation", "Revocation blocks new reads"]}, {"id": "consent", "state": "Matsumoto consent", "components": ["Summary", "Scope"], "interactions": ["Cancel", "Share note"], "constraints": ["Never prefill a private note", "No automatic grant"], "checks": ["No source in confirmation", "Revocation blocks new reads"]}, {"id": "access", "state": "Preference access", "components": ["Recipient", "Status"], "interactions": ["Share", "Revoke"], "constraints": ["Never prefill a private note", "No automatic grant"], "checks": ["No source in confirmation", "Revocation blocks new reads"]}]}</script>
