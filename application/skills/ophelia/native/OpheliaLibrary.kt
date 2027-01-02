@@ -240,8 +240,11 @@ internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 22.sp, textAlign = TextAlign.Center)
                     if (!auto && !retry) {
                         Spacer(Modifier.height(18.dp))
+                        val reviewLabel: @Composable () -> Unit = {
+                            Text(t("Review recent conversations", "回顾最近的对话"))
+                        }
                         FilledTonalButton(onClick = { request = false }, enabled = !busy) {
-                            Text(t("Review recent conversations", "回顾最近的对话"), textAlign = TextAlign.Center)
+                            ProvideTextStyle(TextStyle(textAlign = TextAlign.Center), content = reviewLabel)
                         }
                     }
                     Spacer(Modifier.height(24.dp))
