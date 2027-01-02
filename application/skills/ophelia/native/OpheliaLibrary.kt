@@ -241,7 +241,7 @@ internal fun ReadingRoom(host: Main, writer: OpheliaWriter, zh: Boolean,
                     if (!auto && !retry) {
                         Spacer(Modifier.height(18.dp))
                         FilledTonalButton(onClick = { request = false }, enabled = !busy) {
-                            Text(t("Review recent conversations", "回顾最近的对话"))
+                            Text(t("Review recent conversations", "回顾最近的对话"), textAlign = TextAlign.Center)
                         }
                     }
                     Spacer(Modifier.height(24.dp))
